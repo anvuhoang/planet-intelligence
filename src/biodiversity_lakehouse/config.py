@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,21 +18,20 @@ class Settings(BaseSettings):
     spark_driver_memory: str = "4g"
     spark_cores: int = 4
 
-    # GBIF
-    gbif_snapshot: str = "2025-01-01"
+    # GBIF Download API (tài khoản gbif.org)
+    gbif_user: str = ""
+    gbif_password: SecretStr = SecretStr("")
     gbif_country: str = "VN"
-    gbif_limit: int = 0
+    # Đặt key để dùng lại một download đã có, tránh yêu cầu GBIF tạo file mới
+    gbif_download_key: str = ""
+    # Nơi lưu file tải về (volume Docker); giữ lại để không tải lại
+    gbif_data_dir: str = "/opt/airflow/data/gbif"
+    gbif_poll_seconds: int = 30
+    gbif_timeout_minutes: int = 120
 
     @property
     def warehouse_path(self) -> str:
         return f"s3a://{self.warehouse_bucket}/"
-
-    @property
-    def gbif_source_path(self) -> str:
-        # GBIF public dataset trên AWS Open Data (truy cập ẩn danh)
-        return (
-            f"s3a://gbif-open-data-us-east-1/occurrence/{self.gbif_snapshot}/occurrence.parquet/"
-        )
 
 
 @lru_cache

@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir "apache-airflow==2.10.5" \
     "pyspark==3.5.3" "pydantic-settings>=2.2" "requests>=2.31" "pytest>=8" "ruff>=0.6"
 
 # Thư mục cache JAR của Spark; tạo sẵn để named volume kế thừa quyền của user airflow
-RUN mkdir -p /home/airflow/.ivy2
+RUN mkdir -p /home/airflow/.ivy2 /opt/airflow/data/gbif
 
 # Code của project nằm ở /opt/airflow/src (được mount trong docker-compose)
 ENV PYTHONPATH=/opt/airflow/src

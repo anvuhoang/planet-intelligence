@@ -5,8 +5,8 @@ End-to-end biodiversity lakehouse: **GBIF / iNaturalist → Spark + Iceberg → 
 Repo này là nền tảng của **Planet Intelligence**, một lakehouse dùng chung cho dữ liệu khoa học
 (Wildlife → Earth → mở rộng). Phạm vi và các phase: [docs/vision.md](docs/vision.md).
 
-> **Trạng thái:** tuần 1/10. Khung repo và môi trường Docker đã dựng. Bronze đọc thẳng snapshot AWS
-> quá chậm (44 phút, 32,5 GB, chưa ghi được dòng nào), nên **sẽ đổi sang GBIF Download API**.
+> **Trạng thái:** tuần 1/10. Bronze đã chuyển sang GBIF Download API (code và test đơn vị xong); **chưa chạy
+> thật** vì cần tài khoản gbif.org. Cách cũ (quét snapshot AWS) quá chậm nên đã bỏ.
 > Xem [docs/roadmap.md](docs/roadmap.md) để biết tiến độ chi tiết và bài học.
 
 ## Mục tiêu
@@ -18,7 +18,7 @@ Pipeline lakehouse xử lý dữ liệu quan sát loài toàn cầu, trả lời
 
 ## Kiến trúc
 ```
-GBIF snapshot (AWS Open Data) ─┐
+GBIF Download API ─────────────┐
 iNaturalist open data ─────────┤
 IUCN Red List API ─────────────┼→ Bronze → Silver → Gold (dbt) → PostGIS/BigQuery → Dashboard / API
 Khí hậu (WorldClim / ERA5) ────┘   Iceberg + Spark (MinIO → S3/GCS)
@@ -70,9 +70,9 @@ docker compose exec airflow-scheduler pytest -q
 ## Cấu hình (`.env`)
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `GBIF_SNAPSHOT` | `2025-01-01` | Ngày snapshot GBIF trên AWS Open Data (ngày 1 của tháng) |
-| `GBIF_COUNTRY` | `VN` | Mã quốc gia ISO để lọc |
-| `GBIF_LIMIT` | `0` | Giới hạn số dòng khi phát triển; `0` = không giới hạn |
+| `GBIF_USER` / `GBIF_PASSWORD` | (trống) | Tài khoản gbif.org (miễn phí). Chỉ điền vào `.env`, không commit |
+| `GBIF_COUNTRY` | `VN` | Mã quốc gia ISO, GBIF lọc ở phía họ |
+| `GBIF_DOWNLOAD_KEY` | (trống) | Dùng lại một download đã có; bỏ trống để tạo yêu cầu mới |
 | `S3_ENDPOINT` | `http://minio:9000` | Endpoint S3 (MinIO trong Docker) |
 | `WAREHOUSE_BUCKET` / `RAW_BUCKET` | `warehouse` / `raw` | Bucket do MinIO tự tạo khi khởi động |
 
@@ -81,7 +81,8 @@ docker compose exec airflow-scheduler pytest -q
 src/biodiversity_lakehouse/
   config.py            cấu hình (đọc từ .env)
   spark.py             SparkSession + Iceberg + S3A
-  ingestion/gbif.py    Bronze: GBIF snapshot -> Iceberg (ghi idempotent theo _snapshot)
+  ingestion/gbif_download.py  yêu cầu, chờ, tải và giải nén GBIF download
+  ingestion/gbif.py    Bronze: Parquet đã tải -> Iceberg (ghi idempotent theo _download_key)
 dags/
   bronze_gbif.py       DAG Airflow: ingest GBIF -> Iceberg Bronze
 tests/                 pytest (gồm kiểm tra DAG import)
@@ -107,9 +108,9 @@ docs/
 | Không đăng nhập được MinIO ở `localhost:9001` | Bản MinIO này không còn giao diện web | Dùng `mc` như phần "Kiểm tra dữ liệu" |
 | `SparkUpgradeException: READ_ANCIENT_DATETIME` | GBIF có ngày trước 1582 | Đặt `datetimeRebaseModeInRead=CORRECTED` (đã cấu hình trong `spark.py`) |
 | `ports are not available ... 8080` khi chạy Airflow | Cổng bị Windows chặn/chiếm | Dùng cổng 8088 (mặc định), đổi bằng `AIRFLOW_PORT` |
-| Lỗi "path does not exist" khi đọc GBIF | Snapshot `GBIF_SNAPSHOT` không tồn tại | Chọn ngày có thật tại https://registry.opendata.aws/gbif/ |
+| Quét snapshot GBIF trên AWS quá chậm (44 phút, 32,5 GB, chưa ghi được dòng nào) | Snapshot không chia theo quốc gia, Spark phải quét gần hết | Dùng GBIF Download API (lọc `country` ở phía GBIF) |
 
 ## Lưu ý
 - Dữ liệu GBIF có nhiều license (CC0, CC-BY, CC-BY-NC). Giữ cột `license` và ghi nguồn khi công bố kết quả.
-- Chỉ mở rộng ra toàn cầu (`GBIF_LIMIT=0`, bỏ lọc quốc gia) từ tuần 6, sau khi pipeline đã đúng trên subset.
+- Chỉ mở rộng ra nhiều quốc gia hoặc toàn cầu từ tuần 6, sau khi pipeline đã đúng trên dữ liệu Việt Nam.
 - `.env` không được commit (đã nằm trong `.gitignore`).

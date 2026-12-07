@@ -15,7 +15,7 @@ def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | N
         .master(f"local[{s.spark_cores}]")
         .config("spark.driver.memory", s.spark_driver_memory)
         .config("spark.sql.shuffle.partitions", str(max(s.spark_cores * 2, 8)))
-        .config("spark.jars.packages", ",".join([ICEBERG, HADOOP_AWS, AWS_SDK]))
+        .config("spark.jars.packages", f"{ICEBERG},{HADOOP_AWS},{AWS_SDK}")
         .config(
             "spark.sql.extensions",
             "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
@@ -33,20 +33,5 @@ def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | N
         .config("spark.hadoop.fs.s3a.secret.key", s.minio_root_password)
         .config("spark.hadoop.fs.s3a.path.style.access", "true")
         .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
-        # Bucket công khai của GBIF: truy cập ẩn danh, đúng endpoint AWS
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.endpoint",
-            "s3.us-east-1.amazonaws.com",
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.aws.credentials.provider",
-            "org.apache.hadoop.fs.s3a.AnonymousAWSCredentialsProvider",
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.connection.ssl.enabled", "true"
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.path.style.access", "false"
-        )
         .getOrCreate()
     )
