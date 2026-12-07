@@ -2,6 +2,9 @@
 
 End-to-end biodiversity lakehouse: **GBIF / iNaturalist → Spark + Iceberg → dbt → geospatial dashboard**.
 
+Repo này là nền tảng của **Planet Intelligence**, một lakehouse dùng chung cho dữ liệu khoa học
+(Wildlife → Earth → mở rộng). Phạm vi và các phase: [docs/vision.md](docs/vision.md).
+
 > **Trạng thái:** tuần 1/10. Khung repo và môi trường Docker đã dựng. Bronze đọc thẳng snapshot AWS
 > quá chậm (44 phút, 32,5 GB, chưa ghi được dòng nào), nên **sẽ đổi sang GBIF Download API**.
 > Xem [docs/roadmap.md](docs/roadmap.md) để biết tiến độ chi tiết và bài học.
