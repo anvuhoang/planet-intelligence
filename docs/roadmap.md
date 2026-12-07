@@ -36,7 +36,8 @@ trả lời 4 câu hỏi nghiệp vụ, có dashboard và demo public, đủ n�
 - ✅ Đã xác nhận snapshot GBIF `2025-01-01` truy cập được
 - ❌ Bronze bằng cách đọc thẳng snapshot AWS S3 (lọc `countrycode='VN'`): chạy 44 phút, tải 32,5 GB,
   chưa ghi được dòng nào (xem "Bài học" bên dưới). Đã dừng.
-- 🔄 **Việc tiếp theo:** đổi sang **GBIF Download API** (lọc `country=VN` phía GBIF, tải Parquet nhỏ),
+- ✅ Code Bronze đổi sang **GBIF Download API** (nhánh `feat/bronze-ingestion`), 7 test đơn vị pass; **chưa chạy thật**
+- 🔄 **Việc tiếp theo (cũ):** đổi sang **GBIF Download API** (lọc `country=VN` phía GBIF, tải Parquet nhỏ),
   cần tài khoản gbif.org; để mật khẩu trong `.env`, không gửi trong chat
 - ⬜ Khảo sát schema GBIF, license (CC0/CC-BY/CC-BY-NC), cột `issue`
 - ⬜ Chốt 4 câu hỏi nghiệp vụ ở trên

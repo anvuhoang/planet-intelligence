@@ -16,6 +16,7 @@ x-airflow-common: &airflow-common
     - ./dbt:/opt/airflow/dbt
     - airflow-logs:/opt/airflow/logs
     - spark-ivy:/home/airflow/.ivy2   # cache JAR của Spark (~320 MB), tránh tải lại
+    - gbif-data:/opt/airflow/data     # file GBIF đã tải về, tránh tải lại
   depends_on: &airflow-depends
     postgres:
       condition: service_healthy
@@ -95,3 +96,4 @@ volumes:
   postgres-data:
   airflow-logs:
   spark-ivy:
+  gbif-data:

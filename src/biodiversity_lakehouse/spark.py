@@ -33,20 +33,5 @@ def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | N
         .config("spark.hadoop.fs.s3a.secret.key", s.minio_root_password)
         .config("spark.hadoop.fs.s3a.path.style.access", "true")
         .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
-        # Bucket công khai của GBIF: truy cập ẩn danh, đúng endpoint AWS
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.endpoint",
-            "s3.us-east-1.amazonaws.com",
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.aws.credentials.provider",
-            "org.apache.hadoop.fs.s3a.AnonymousAWSCredentialsProvider",
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.connection.ssl.enabled", "true"
-        )
-        .config(
-            "spark.hadoop.fs.s3a.bucket.gbif-open-data-us-east-1.path.style.access", "false"
-        )
         .getOrCreate()
     )
