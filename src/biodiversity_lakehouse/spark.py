@@ -15,7 +15,7 @@ def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | N
         .master(f"local[{s.spark_cores}]")
         .config("spark.driver.memory", s.spark_driver_memory)
         .config("spark.sql.shuffle.partitions", str(max(s.spark_cores * 2, 8)))
-        .config("spark.jars.packages", ",".join([ICEBERG, HADOOP_AWS, AWS_SDK]))
+        .config("spark.jars.packages", f"{ICEBERG},{HADOOP_AWS},{AWS_SDK}")
         .config(
             "spark.sql.extensions",
             "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",

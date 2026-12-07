@@ -43,7 +43,9 @@ def test_request_download_reuses_existing_key(tmp_path):
 
 def test_request_download_requires_credentials(tmp_path):
     with pytest.raises(gd.DownloadFailed):
-        gd.request_download(Settings(gbif_data_dir=str(tmp_path)), MagicMock())
+        # explicit empty values so a real .env in the container can't leak in
+        settings = Settings(gbif_user="", gbif_password="", gbif_data_dir=str(tmp_path))
+        gd.request_download(settings, MagicMock())
 
 
 def test_wait_until_ready_polls_until_succeeded(tmp_path):

@@ -102,8 +102,7 @@ def fetch_and_extract(
     with s.get(link, stream=True, timeout=120) as resp:
         resp.raise_for_status()
         with open(zip_path, "wb") as f:
-            for chunk in resp.iter_content(chunk_size=1024 * 1024):
-                f.write(chunk)
+            f.writelines(resp.iter_content(chunk_size=1024 * 1024))
 
     with zipfile.ZipFile(zip_path) as zf:
         zf.extractall(target)
