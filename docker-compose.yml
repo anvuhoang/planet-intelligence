@@ -91,6 +91,20 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
+  jupyter:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - jupyter lab --ip=0.0.0.0 --no-browser --notebook-dir=/opt/airflow/notebooks --IdentityProvider.token=lakehouse
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - ./src:/opt/airflow/src
+      - ./notebooks:/opt/airflow/notebooks
+      - spark-ivy:/home/airflow/.ivy2
+      - gbif-data:/opt/airflow/data
+
 volumes:
   minio-data:
   postgres-data:

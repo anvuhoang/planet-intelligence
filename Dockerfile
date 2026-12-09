@@ -10,7 +10,7 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 USER airflow
 # Ghim cùng phiên bản apache-airflow để pip không nâng/hạ cấp Airflow
 RUN pip install --no-cache-dir "apache-airflow==2.10.5" \
-    "pyspark==3.5.3" "pydantic-settings>=2.2" "requests>=2.31" "pytest>=8" "ruff>=0.6"
+    "pyspark==3.5.3" "pydantic-settings>=2.2" "requests>=2.31" "pytest>=8" "ruff>=0.6" "jupyterlab>=4"
 
 # Thư mục cache JAR của Spark; tạo sẵn để named volume kế thừa quyền của user airflow
 RUN mkdir -p /home/airflow/.ivy2 /opt/airflow/data/gbif
