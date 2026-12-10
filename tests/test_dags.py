@@ -12,4 +12,4 @@ def test_dags_import_without_errors():
 
     bag = DagBag(dag_folder=str(DAGS), include_examples=False)
     assert bag.import_errors == {}
-    assert "bronze_gbif" in bag.dags
+    assert {"bronze_gbif", "silver_occurrence"} <= set(bag.dags)
