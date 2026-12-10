@@ -1,134 +1,157 @@
-# Roadmap chi tiết: Biodiversity Lakehouse (10 tuần, ~10-15 giờ/tuần)
+# Roadmap chi tiết: Planet Intelligence
 
 Trạng thái: ✅ xong · 🔄 đang làm · ⬜ chưa làm
 
-## Mục tiêu
-Xây pipeline lakehouse end-to-end xử lý dữ liệu quan sát loài toàn cầu (GBIF, iNaturalist, IUCN, khí hậu),
-trả lời 4 câu hỏi nghiệp vụ, có dashboard và demo public, đủ nổi bật cho CV Data Engineering.
+Tầm nhìn và phạm vi nằm ở [vision.md](vision.md). File này theo dõi việc cụ thể của từng phase.
+Chỉ chuyển phase khi phase trước **chạy được, có test và có tài liệu**.
 
-### Câu hỏi nghiệp vụ
-1. Số loài quan sát theo vùng và thời gian ở Việt Nam và Đông Nam Á?
+| Phase | Nội dung | Trạng thái | Ước tính* |
+|---|---|---|---|
+| 1. Core | Nền tảng và Bronze GBIF | 🔄 còn CI và ingestion dùng chung | 3 tuần |
+| 2. Wildlife | Silver, Gold, IUCN, benchmark | 🔄 Silver đợt 1 xong | 6 tuần |
+| 3. Earth | Khí hậu, nối với Wildlife | ⬜ | 4-5 tuần |
+| 4. Hardening | Dashboard, cloud, demo | ⬜ | 3 tuần |
+
+\*Bán thời gian, 10-15 giờ/tuần. Là ước đoán.
+
+## Thứ tự làm tiếp
+1. Merge Silver đợt 1
+2. CI (GitHub Actions)
+3. Gold bằng dbt
+4. Dashboard nhỏ trên Gold → **mốc đầu tiên đưa vào CV**
+5. Incremental ingestion
+6. Khí hậu (Phase 3)
+
+## Câu hỏi nghiệp vụ
+1. Số loài quan sát theo vùng và thời gian ở Việt Nam?
 2. Loài nguy cấp (IUCN) tập trung ở đâu (heatmap)?
-3. Nhiệt độ/lượng mưa ảnh hưởng thế nào đến mùa quan sát của chim di cư?
+3. Khí hậu ảnh hưởng thế nào đến mùa quan sát của các loài?
 4. Chất lượng dữ liệu theo nguồn đóng góp (thiếu tọa độ, sai ngày, trùng lặp)?
-
-**Phạm vi:** lấy toàn cầu để chứng minh quy mô, phân tích sâu Việt Nam và Đông Nam Á.
 
 ## Tech stack
 | Lớp | Chọn | Ghi chú |
 |---|---|---|
-| Orchestration | Apache Airflow 2.10 | LocalExecutor + Postgres; phổ biến nhất trong tin tuyển dụng (đã cân nhắc Dagster) |
+| Orchestration | Apache Airflow 2.10 | LocalExecutor + Postgres |
 | Xử lý | PySpark 3.5 | local[*] trước, cluster khi scale |
 | Lakehouse | Apache Iceberg (Hadoop catalog) | trên MinIO, sau đó S3/GCS |
+| Khám phá dữ liệu | JupyterLab | cổng 8888, chỉ truy cập từ máy local |
 | Transform | dbt | Gold layer, tests, docs |
-| Địa không gian | H3, GeoParquet, PostGIS/Sedona | |
-| Serving | PostgreSQL + PostGIS hoặc BigQuery | chốt ở tuần 8 |
-| Dashboard | Superset / Metabase / Streamlit + Folium | |
-| Chất lượng | dbt tests + Great Expectations | |
-| Hạ tầng | Docker Compose → Terraform | cloud chỉ ở tuần 9 |
-| CI/CD | GitHub Actions | |
+| Địa không gian | H3, PostGIS | |
+| Dashboard | Superset / Metabase / Streamlit + Folium | chốt ở Phase 4 |
+| Chất lượng | quarantine + dbt tests | |
+| Hạ tầng, CI/CD | Docker Compose → Terraform, GitHub Actions | |
 
-## Giai đoạn 1: Nền móng (tuần 1-2)
+## Phase 1: Core
 
-### Tuần 1: dựng môi trường và khảo sát
-- ✅ Cấu trúc repo, Docker Compose (MinIO + Postgres + Airflow), DAG `bronze_gbif`, Makefile, cấu hình `.env`
-- ✅ SparkSession + Iceberg + S3A, asset Bronze `bronze_gbif_occurrence`
-- ✅ Đã xác nhận snapshot GBIF `2025-01-01` truy cập được
-- ❌ Bronze bằng cách đọc thẳng snapshot AWS S3 (lọc `countrycode='VN'`): chạy 44 phút, tải 32,5 GB,
-  chưa ghi được dòng nào (xem "Bài học" bên dưới). Đã dừng.
-- ✅ Code Bronze đổi sang **GBIF Download API** (nhánh `feat/bronze-ingestion`), 7 test đơn vị pass; **chưa chạy thật**
-- 🔄 **Việc tiếp theo (cũ):** đổi sang **GBIF Download API** (lọc `country=VN` phía GBIF, tải Parquet nhỏ),
-  cần tài khoản gbif.org; để mật khẩu trong `.env`, không gửi trong chat
-- ⬜ Khảo sát schema GBIF, license (CC0/CC-BY/CC-BY-NC), cột `issue`
-- ⬜ Chốt 4 câu hỏi nghiệp vụ ở trên
-
-### Tuần 2: Bronze đầy đủ cho Việt Nam
-- ⬜ Chạy Bronze cho toàn bộ bản ghi Việt Nam (`GBIF_LIMIT=0`), ghi lại số dòng và thời gian
-- ⬜ Notebook/script khám phá: tỷ lệ null, phân bố theo năm, loại bản ghi, nguồn (`datasetkey`)
-- ⬜ Thêm `pre-commit` (ruff), test cho `ingestion/gbif.py`
-- ✅ **Mốc:** `docker compose up` chạy môi trường, đọc được dữ liệu GBIF VN bằng Spark
-
-## Giai đoạn 2: Core pipeline (tuần 3-5)
-
-### Tuần 3: ingestion tự động
-- ⬜ Incremental theo snapshot hàng tháng (so sánh `_snapshot`, chỉ xử lý snapshot mới)
-- ⬜ Partition Bronze theo `_snapshot` và `countrycode`, kiểm tra kích thước file
+- ✅ Cấu trúc repo, Docker Compose (MinIO + Postgres + Airflow), cấu hình `.env`
+- ✅ SparkSession + Iceberg + S3A
+- ✅ DAG `bronze_gbif` dùng GBIF Download API:
+  `request_download → wait_for_download → fetch → load_bronze`
+- ✅ Chạy thật: **1.490.350 dòng** Việt Nam, file tải 308 MB, GBIF chuẩn bị khoảng 17 phút
+- ✅ Test đơn vị cho phần tải file, cấu hình và DAG
+- ⬜ CI: GitHub Actions chạy ruff và pytest mỗi lần push
+- ⬜ Ingestion dùng chung giao diện cho nhiều nguồn (làm khi thêm nguồn thứ hai)
+- ⬜ `pre-commit` (ruff)
 - ⬜ Lưu metadata mỗi lần chạy (`run_id`, số dòng vào/ra, thời gian)
-- ⬜ Lên lịch hàng tháng cho DAG Airflow (`schedule`, tham số snapshot theo `logical_date`)
+- ⬜ Lịch chạy hàng tháng cho DAG
 
-### Tuần 4: Silver layer
-- ⬜ Chuẩn hóa taxonomy (tên khoa học, xử lý đồng nghĩa, hạng phân loại)
-- ⬜ Validate tọa độ: loại (0,0), tọa độ ngoài biên giới quốc gia, trùng tâm quốc gia/tỉnh, độ không chắc chắn quá lớn
-- ⬜ Chuẩn hóa ngày (`eventdate`, `year`, `month`, `day`), xử lý ngày không hợp lệ
-- ⬜ Khử trùng lặp (`gbifid`, `occurrenceid`, cùng loài-địa điểm-thời gian-người ghi)
-- ⬜ Gắn ô H3 (độ phân giải 5-8), lưu lý do loại bản ghi vào bảng quarantine
-- ⬜ **Mốc:** Silver có bảng chất lượng (số bản ghi bị loại theo từng lý do)
+## Phase 2: Wildlife
 
-### Tuần 5: Gold bằng dbt
+### Silver đợt 1 ✅
+- ✅ DAG `silver_occurrence`, bảng `lake.silver.occurrence` và `occurrence_quarantine`
+- ✅ Chỉ lấy lần tải GBIF mới nhất, khử trùng theo `gbifid`
+- ✅ Loại: thiếu tọa độ, ngoài khung Việt Nam, GBIF gắn cờ sai quốc gia,
+  độ không chắc chắn trên 10 km, năm vô lý
+- ✅ Tạo cột `observed_date`; giữ dòng thiếu `species` để thống kê theo họ, chi
+- ✅ Bảng đếm số dòng bị loại theo từng lý do (xem "Số liệu đã đo")
+
+### Silver đợt 2
+- ⬜ Chuẩn hóa taxonomy (đồng nghĩa, hạng phân loại)
+- ⬜ Khử trùng nâng cao (cùng loài, địa điểm, thời gian, người ghi)
+- ⬜ Gắn ô H3 (độ phân giải 5-8)
+- ⬜ Tọa độ trùng tâm quốc gia/tỉnh, kiểm tra theo biên giới thật
+- ⬜ Dùng `eventdate` khi thiếu `year`/`month`/`day`
+
+### Gold bằng dbt
 - ⬜ Cài dbt (dbt-spark hoặc dbt-duckdb đọc Iceberg), `dbt docs`
-- ⬜ Mô hình: `fact_observation`, `dim_species`, `dim_location` (H3), `dim_time`, `dim_dataset`
+- ⬜ Mô hình: `fact_observation`, `dim_species`, `dim_location`, `dim_time`, `dim_dataset`
 - ⬜ Marts: số loài theo vùng/thời gian, chất lượng theo nguồn
-- ⬜ Thêm nguồn IUCN Red List (token API), join trạng thái bảo tồn vào `dim_species`
+- ⬜ IUCN Red List (token API), join trạng thái bảo tồn vào `dim_species`
 - ⬜ dbt tests (not_null, unique, relationships, accepted_values)
-- ⬜ **Mốc:** Gold truy vấn được, có tài liệu dbt
 
-## Giai đoạn 3: Scale và làm giàu (tuần 6-7)
+### Dashboard nhỏ (ngay sau Gold)
+- ⬜ Đọc mart Gold, hiển thị số loài theo năm, bản đồ điểm quan sát, chất lượng dữ liệu
+- ⬜ Ảnh chụp màn hình trong README
 
-### Tuần 6: mở rộng ra toàn cầu (phần ghi điểm nhất)
-- ⬜ Chạy toàn bộ snapshot (hàng trăm triệu đến hơn một tỷ dòng)
-- ⬜ Chuyển Spark sang cluster (master + worker trong compose) hoặc tăng tài nguyên
-- ⬜ Tối ưu: partitioning hợp lý, kích thước file mục tiêu, compaction Iceberg (`rewrite_data_files`),
-  broadcast join, bỏ cột không cần, AQE
-- ⬜ **Benchmark trước/sau** và ghi vào `docs/benchmarks.md` (thời gian, dung lượng, số file, chi phí)
+### Incremental ingestion
+- ⬜ Tải GBIF định kỳ, so với lần trước và chỉ xử lý bản ghi mới, đổi hoặc bị xóa
+- ⬜ Silver cập nhật bằng `MERGE INTO` thay vì dựng lại toàn bộ
+- ⬜ Xử lý thay đổi schema (thêm, mất cột)
 
-### Tuần 7: khí hậu và chất lượng dữ liệu
-- ⬜ Thêm dữ liệu khí hậu (WorldClim hoặc ERA5), join không-thời gian theo ô H3 và tháng
-- ⬜ Great Expectations hoặc data contract cho Bronze/Silver
-- ⬜ Cảnh báo khi test fail (Slack/email) và dashboard chất lượng
-- ⬜ **Mốc:** pipeline chạy trên toàn bộ dữ liệu, có bảng benchmark
+### Mở rộng và benchmark
+- ⬜ Mở rộng ngoài Việt Nam, đo thời gian và dung lượng
+- ⬜ Tối ưu: partitioning, kích thước file, compaction Iceberg, broadcast join
+- ⬜ Benchmark trước/sau, ghi vào `docs/benchmarks.md`
 
-## Giai đoạn 4: Sản phẩm và vận hành (tuần 8-10)
+**Xong khi:** có bảng chất lượng, dbt tests pass, có số liệu benchmark.
 
-### Tuần 8: serving và dashboard
-- ⬜ Chọn serving (PostGIS hoặc BigQuery), nạp các mart Gold
-- ⬜ Dashboard: heatmap phân bố loài, xu hướng theo thời gian, loài nguy cấp, trang chất lượng dữ liệu
-- ⬜ (Tuỳ chọn) API đơn giản truy vấn theo loài/vùng
+## Phase 3: Earth
+- ⬜ Chọn nguồn khí hậu (ERA5, NOAA, WorldClim) sau khi thử thực tế
+- ⬜ Bronze và Silver cho khí hậu
+- ⬜ Join với Wildlife theo ô H3 và tháng
+- ⬜ Phân tích mùa quan sát; ghi rõ giới hạn (tương quan không phải nhân quả)
 
-### Tuần 9: hạ tầng và CI/CD
-- ⬜ Terraform dựng hạ tầng cloud (free tier), chuyển endpoint MinIO → S3/GCS
-- ⬜ GitHub Actions: ruff, pytest, dbt test, build image
-- ⬜ Đặt budget alert, ghi lại chi phí hàng tháng
+**Xong khi:** trả lời được câu hỏi nối hai domain bằng bảng hoặc biểu đồ.
 
-### Tuần 10: đóng gói
-- ⬜ README chuẩn: sơ đồ kiến trúc, quyết định thiết kế, số liệu
-- ⬜ Video demo 2-3 phút, bài blog ngắn
-- ⬜ Viết mục CV (xem mẫu bên dưới), ghim repo, đặt topics GitHub
-- ⬜ **Mốc:** link demo public, repo sạch
+## Phase 4: Hardening
+- ⬜ Nạp mart Gold vào PostGIS, hoàn thiện dashboard (bản nhỏ làm từ Phase 2)
+- ⬜ Giám sát và cảnh báo
+- ⬜ Terraform, chuyển MinIO → S3/GCS, đặt budget alert
+- ⬜ CI thêm dbt test và build image
+- ⬜ README tiếng Anh, sơ đồ kiến trúc, video demo
+
+**Xong khi:** có link demo, repo sạch.
+
+## Số liệu đã đo
+| Bước | Số liệu |
+|---|---|
+| Bronze | 1.490.350 dòng, file tải 308 MB |
+| Silver, đạt | 1.144.618 dòng (77%) |
+| Silver, quarantine | 345.732 dòng (23%) |
+| Thiếu tọa độ | 310.137 |
+| Độ không chắc chắn trên 10 km | 27.517 |
+| GBIF gắn cờ sai quốc gia | 8.142 |
+| Ngoài khung Việt Nam | 3.632 |
+| Năm vô lý | 3 |
+| Thời gian chạy Silver | 55 giây khi máy đủ tài nguyên |
+
+Một dòng có thể dính nhiều lý do, nên tổng theo lý do lớn hơn số dòng quarantine.
 
 ## Số liệu cần đo để ghi CV
-- Số dòng xử lý, dung lượng (GB), thời gian chạy end-to-end
-- Mức giảm thời gian/chi phí sau tối ưu (ví dụ "giảm X% thời gian query nhờ partition + compaction")
-- Số test chất lượng dữ liệu; tỷ lệ bản ghi bị loại ở từng bước và lý do
+- Thời gian chạy end-to-end, dung lượng từng tầng
+- Mức giảm thời gian sau tối ưu
+- Số test chất lượng dữ liệu
 - Chi phí cloud mỗi tháng
 
-### Mẫu dòng CV (điền số thật sau khi làm xong)
-> Built an end-to-end biodiversity lakehouse ingesting X M GBIF/iNaturalist records (Y GB) with PySpark,
-> Iceberg and dbt; orchestrated with Airflow, deployed via Terraform + GitHub Actions; reduced query time
-> by Z% through partitioning/compaction; implemented N data-quality checks and geospatial (H3) analytics.
+### Mẫu dòng CV (chỉ dùng phần đã làm thật, điền số đo được)
+> Built a biodiversity lakehouse processing X M GBIF records with PySpark, Iceberg and dbt, orchestrated
+> with Airflow; implemented N data-quality checks and geospatial (H3) analytics.
 
 ## Bài học (nhật ký)
-- **Snapshot GBIF trên AWS không chia theo quốc gia.** Lọc `VN` buộc Spark quét gần hết hàng trăm GB;
-  `limit(N)` còn khiến Spark đọc tuần tự một task. Nút thắt là mạng (~0,7 GB/phút), không phải CPU.
-  → Dùng GBIF Download API để lọc phía nguồn.
-- Spark local cần heap đủ lớn (`SPARK_DRIVER_MEMORY=4g`) và ít luồng (`SPARK_CORES=4`), nếu không bị
-  `OutOfMemoryError` khi đọc Parquet của GBIF.
-- Số liệu mạng đo bằng `docker stats` (NetIO), không phải số của Spark.
+- **Snapshot GBIF trên AWS không chia theo quốc gia.** Lọc `VN` buộc Spark quét gần cả dataset:
+  chạy 44 phút, tải 32,5 GB mà chưa ghi được dòng nào. → Dùng Download API để lọc phía nguồn.
+- **Output của GBIF có file Parquet rỗng (0 byte)** làm Spark dừng khi suy ra schema. → Lọc trước khi đọc.
+- **Nhãn `countrycode = VN` không đảm bảo tọa độ đúng.** Khung chữ nhật bỏ sót 4.512 dòng mà cờ của
+  GBIF bắt được. → Dùng cả hai.
+- Spark local cần heap đủ lớn (`SPARK_DRIVER_MEMORY=4g`) và ít luồng (`SPARK_CORES=4`).
+- **Máy cạn đĩa và RAM làm Docker treo** (Silver chạy 69 phút thay vì dưới 1 phút). Cache build của
+  Docker phình nhanh; xóa xong phải `fstrim` rồi mới `compact` được file `.vhdx`.
 
 ## Rủi ro và cách tránh
 | Rủi ro | Cách tránh |
 |---|---|
-| Ôm quá nhiều nguồn dữ liệu | Làm GBIF hoàn chỉnh rồi mới thêm nguồn khác |
-| Tải toàn bộ dữ liệu quá sớm | Phát triển trên subset (VN, `GBIF_LIMIT`), chỉ mở rộng ở tuần 6 |
+| Phạm vi phình ra | Ocean và Astronomy chỉ là hướng phát triển |
+| Mở rộng dữ liệu quá sớm | Phát triển trên Việt Nam, chỉ mở rộng khi pipeline đã đúng |
 | Quên chi phí cloud | Local-first, budget alert ngay khi tạo tài khoản |
-| Chỉ có pipeline, không có sản phẩm cuối | Dashboard và demo public là bắt buộc |
-| Số liệu không có để ghi CV | Ghi benchmark ngay khi đo, không đợi tuần 10 |
+| Chỉ có pipeline, không có sản phẩm cuối | Dashboard và demo là bắt buộc |
+| Số liệu không có để ghi CV | Ghi ngay khi đo |
