@@ -1,116 +1,188 @@
-# Biodiversity Lakehouse
+# Planet Intelligence
 
-End-to-end biodiversity lakehouse: **GBIF / iNaturalist → Spark + Iceberg → dbt → geospatial dashboard**.
+A data lakehouse for open scientific data. The first domain is **wildlife**: species occurrence records
+for Vietnam from [GBIF](https://www.gbif.org), ingested, cleaned and prepared for analysis with
+Airflow, Spark and Apache Iceberg. The next domain is climate.
 
-Repo này là nền tảng của **Planet Intelligence**, một lakehouse dùng chung cho dữ liệu khoa học
-(Wildlife → Earth → mở rộng). Phạm vi và các phase: [docs/vision.md](docs/vision.md).
+**Status:** Bronze and Silver are running on real data. Gold (dbt) and the dashboard are next.
 
-> **Trạng thái:** tuần 1/10. Bronze đã chuyển sang GBIF Download API (code và test đơn vị xong); **chưa chạy
-> thật** vì cần tài khoản gbif.org. Cách cũ (quét snapshot AWS) quá chậm nên đã bỏ.
-> Xem [docs/roadmap.md](docs/roadmap.md) để biết tiến độ chi tiết và bài học.
+## Highlights
 
-## Mục tiêu
-Pipeline lakehouse xử lý dữ liệu quan sát loài toàn cầu, trả lời:
-1. Số loài quan sát theo vùng và thời gian ở Việt Nam / Đông Nam Á?
-2. Loài nguy cấp (IUCN) tập trung ở đâu?
-3. Khí hậu ảnh hưởng thế nào đến mùa quan sát của chim di cư?
-4. Chất lượng dữ liệu theo nguồn đóng góp ra sao?
+- **1,490,350 occurrence records** ingested through the GBIF Download API
+- **Medallion architecture** on Apache Iceberg and MinIO (S3-compatible)
+- **No silent data loss:** every rejected row is kept in a quarantine table with its reasons
+- **Orchestrated with Airflow**, with a reschedule-mode sensor for GBIF's asynchronous downloads
+- **Fully containerised** with Docker Compose; unit tests for ingestion, cleaning rules and DAGs
 
-## Kiến trúc
+## Architecture
+
+```mermaid
+flowchart LR
+    GBIF[GBIF Download API] --> RAW[(Downloaded Parquet)]
+    RAW --> BRONZE[(Bronze<br/>Iceberg)]
+    BRONZE --> SILVER[(Silver<br/>Iceberg)]
+    BRONZE --> QUAR[(Quarantine<br/>Iceberg)]
+    SILVER -.-> GOLD[(Gold<br/>dbt, planned)]
+    GOLD -.-> DASH[Dashboard<br/>planned]
+    AIRFLOW{{Apache Airflow}} -.orchestrates.-> BRONZE
+    AIRFLOW -.orchestrates.-> SILVER
 ```
-GBIF Download API ─────────────┐
-iNaturalist open data ─────────┤
-IUCN Red List API ─────────────┼→ Bronze → Silver → Gold (dbt) → PostGIS/BigQuery → Dashboard / API
-Khí hậu (WorldClim / ERA5) ────┘   Iceberg + Spark (MinIO → S3/GCS)
-        Airflow (orchestration) · dbt tests + Great Expectations · Terraform · GitHub Actions
-```
-Chi tiết và quyết định thiết kế: [docs/architecture.md](docs/architecture.md).
 
-## Stack
-| Lớp | Công nghệ | Trạng thái |
+| Layer | Table | Content |
 |---|---|---|
-| Orchestration | Apache Airflow 2.10 (LocalExecutor + Postgres) | ✅ |
-| Xử lý | PySpark 3.5.3 (`local[*]`) | ✅ |
-| Lakehouse | Apache Iceberg 1.6.1 (Hadoop catalog) | ✅ |
-| Lưu trữ | MinIO (S3 local) | ✅ |
-| Transform | dbt | ⬜ tuần 5 |
-| Địa không gian | H3, PostGIS | ⬜ tuần 4, 8 |
-| Dashboard | Superset / Metabase / Streamlit | ⬜ tuần 8 |
-| Hạ tầng | Docker Compose → Terraform | Docker ✅ |
+| Bronze | `lake.bronze.gbif_occurrence` | Source records (selected columns) plus `_download_key`, `_ingested_at`, `_source`; partitioned by download and country |
+| Silver | `lake.silver.occurrence` | Deduplicated records that pass the quality rules, with `observed_date` |
+| Silver | `lake.silver.occurrence_quarantine` | Rejected records with `_reject_reason` |
 
-## Yêu cầu
-- Docker Desktop (đang chạy), khoảng 8 GB RAM cho Docker
-- Kết nối internet (tải JAR cho Spark và đọc dữ liệu GBIF)
+## Data quality
 
-## Chạy nhanh
-```powershell
-copy .env.example .env          # lần đầu (Windows PowerShell: Copy-Item .env.example .env)
-docker compose up -d --build    # build và chạy MinIO + Postgres + Airflow
+Results of the Silver build on the current dataset:
+
+| | Rows | Share |
+|---|---:|---:|
+| Bronze input | 1,490,350 | 100% |
+| Clean | 1,144,618 | 77% |
+| Quarantined | 345,732 | 23% |
+
+| Rejection reason | Rule | Rows |
+|---|---|---:|
+| `missing_coordinates` | Latitude or longitude is null | 310,137 |
+| `high_uncertainty` | Coordinate uncertainty above 10 km | 27,517 |
+| `country_mismatch` | GBIF flag `COUNTRY_COORDINATE_MISMATCH` | 8,142 |
+| `outside_vietnam_box` | Outside latitude 6–24, longitude 102–118 | 3,632 |
+| `invalid_year` | Before 1700 or after the ingestion year | 3 |
+
+A row can have several reasons, so the reasons add up to more than the quarantined total.
+
+Records without a species name are kept, because they still count at family and genus level.
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Orchestration | Apache Airflow 2.10 (LocalExecutor, PostgreSQL) |
+| Processing | PySpark 3.5 (local mode) |
+| Table format | Apache Iceberg 1.6 (Hadoop catalog) |
+| Storage | MinIO |
+| Exploration | JupyterLab |
+| Quality | pytest, ruff |
+| Runtime | Docker Compose, Python 3.11 |
+
+## Getting started
+
+### Prerequisites
+
+- Docker Desktop, with about 8 GB of RAM available
+- Several GB of free disk space for images, build cache and data
+- A free [gbif.org](https://www.gbif.org) account
+
+### Setup
+
+```bash
+cp .env.example .env    # then set GBIF_USER and GBIF_PASSWORD
+docker compose up -d --build
 ```
-- **Airflow UI:** http://localhost:8088 (đăng nhập `airflow` / `airflow`) → DAG `bronze_gbif` → ▶ Trigger DAG
-  (đổi cổng bằng `AIRFLOW_PORT` trong `.env`)
-- **MinIO S3 API:** http://localhost:9000 (user/password: `minioadmin` / `minioadmin`)
 
-Lần đầu Spark tải các JAR (Iceberg, hadoop-aws) nên chậm hơn bình thường. Dừng: `docker compose down`
-(thêm `-v` để xóa cả dữ liệu).
+| Service | URL | Default login |
+|---|---|---|
+| Airflow | http://localhost:8088 | `airflow` / `airflow` |
+| JupyterLab | http://localhost:8888 | token `lakehouse` |
+| MinIO (S3 API only, no web console) | http://localhost:9000 | `minioadmin` / `minioadmin` |
 
-Có `make` thì dùng: `make up`, `make down`, `make logs`, `make shell`, `make test`, `make lint`.
+These are local development credentials. Do not use them on a shared or public host.
 
-### Kiểm tra dữ liệu trong MinIO
-MinIO bản hiện tại **không có giao diện web** (cổng 9001 không phục vụ gì), nên dùng lệnh:
-```powershell
-docker compose exec minio sh -c "mc alias set l http://localhost:9000 minioadmin minioadmin; mc ls --recursive l/warehouse"
+### Run the pipeline
+
+1. In Airflow, trigger `bronze_gbif`. GBIF prepares the file before it can be downloaded
+   (about 17 minutes in the measured run).
+2. When it succeeds, trigger `silver_occurrence`.
+
+```text
+bronze_gbif:        request_download → wait_for_download → fetch → load_bronze
+silver_occurrence:  build_silver
 ```
 
-### Chạy test
-```powershell
+The first Spark run also downloads the Iceberg and S3 libraries.
+
+### Query the data
+
+In JupyterLab:
+
+```python
+from biodiversity_lakehouse.spark import build_spark
+
+spark = build_spark("explore")
+spark.sql("""
+    SELECT family, COUNT(DISTINCT species) AS species_count
+    FROM lake.silver.occurrence
+    GROUP BY family
+    ORDER BY species_count DESC
+    LIMIT 10
+""").show()
+```
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `GBIF_USER`, `GBIF_PASSWORD` | empty | GBIF account, required to request a download |
+| `GBIF_COUNTRY` | `VN` | ISO country code, filtered on GBIF's side |
+| `GBIF_DOWNLOAD_KEY` | empty | Reuse an existing download instead of requesting a new one |
+| `AIRFLOW_PORT` | `8088` | Host port for the Airflow UI |
+| `SPARK_DRIVER_MEMORY`, `SPARK_CORES` | `4g`, `4` | Spark local mode resources |
+| `WAREHOUSE_BUCKET` | `warehouse` | Bucket holding the Iceberg tables |
+
+See [.env.example](.env.example) for the full list.
+
+## Development
+
+```bash
 docker compose exec airflow-scheduler pytest -q
+docker compose exec airflow-scheduler ruff check src tests dags
 ```
 
-## Cấu hình (`.env`)
-| Biến | Mặc định | Ý nghĩa |
-|---|---|---|
-| `GBIF_USER` / `GBIF_PASSWORD` | (trống) | Tài khoản gbif.org (miễn phí). Chỉ điền vào `.env`, không commit |
-| `GBIF_COUNTRY` | `VN` | Mã quốc gia ISO, GBIF lọc ở phía họ |
-| `GBIF_DOWNLOAD_KEY` | (trống) | Dùng lại một download đã có; bỏ trống để tạo yêu cầu mới |
-| `S3_ENDPOINT` | `http://minio:9000` | Endpoint S3 (MinIO trong Docker) |
-| `WAREHOUSE_BUCKET` / `RAW_BUCKET` | `warehouse` / `raw` | Bucket do MinIO tự tạo khi khởi động |
+On Windows, add `--ignore EXE002` to the ruff command: mounted files appear executable inside the container.
 
-## Cấu trúc thư mục
-```
+## Project structure
+
+```text
+dags/                          Airflow DAGs (orchestration only)
 src/biodiversity_lakehouse/
-  config.py            cấu hình (đọc từ .env)
-  spark.py             SparkSession + Iceberg + S3A
-  ingestion/gbif_download.py  yêu cầu, chờ, tải và giải nén GBIF download
-  ingestion/gbif.py    Bronze: Parquet đã tải -> Iceberg (ghi idempotent theo _download_key)
-dags/
-  bronze_gbif.py       DAG Airflow: ingest GBIF -> Iceberg Bronze
-tests/                 pytest (gồm kiểm tra DAG import)
-dbt/                   Gold layer (tuần 5)
-docs/
-  architecture.md      kiến trúc và quyết định thiết kế
-  roadmap.md           roadmap 10 tuần chi tiết```
+  config.py                    Settings loaded from .env
+  spark.py                     SparkSession with Iceberg and S3A
+  ingestion/gbif_download.py   Request, poll, download and extract
+  ingestion/gbif.py            Bronze load
+  silver/occurrence.py         Cleaning rules and quarantine
+tests/                         Unit tests and DAG import test
+docs/                          Vision, roadmap, architecture, operations (in Vietnamese)
+```
 
-## Roadmap tóm tắt
-| Giai đoạn | Tuần | Nội dung | Trạng thái |
-|---|---|---|---|
-| 1. Nền móng | 1-2 | Docker env, Bronze GBIF (VN) | 🔄 |
-| 2. Core pipeline | 3-5 | Incremental, Silver (taxonomy, geo, dedup, H3), Gold bằng dbt, IUCN | ⬜ |
-| 3. Scale | 6-7 | Toàn cầu, tối ưu + benchmark, khí hậu, data quality | ⬜ |
-| 4. Sản phẩm | 8-10 | Serving + dashboard, Terraform, CI/CD, demo | ⬜ |
+- [Architecture](docs/architecture.md): components, data model, quality rules, design decisions
+- [Operations](docs/operations.md): commands, reruns and troubleshooting
 
-## Xử lý sự cố (đã gặp khi dựng)
-| Triệu chứng | Nguyên nhân | Cách xử lý |
-|---|---|---|
-| `docker compose` báo không kết nối được Docker API | Docker Desktop chưa chạy | Bật Docker Desktop, chờ trạng thái chạy |
-| `pull access denied for minio/minio` hoặc `401` từ quay.io | MinIO không còn đăng image chính thức | Dùng `bitnamilegacy/minio:2025.7.23` (đã cấu hình) |
-| `apt-get ... exit code: 100` khi build | `python:3.11-slim` mới không có OpenJDK 17 | Base image `python:3.11-slim-bookworm` (đã cấu hình) |
-| Không đăng nhập được MinIO ở `localhost:9001` | Bản MinIO này không còn giao diện web | Dùng `mc` như phần "Kiểm tra dữ liệu" |
-| `SparkUpgradeException: READ_ANCIENT_DATETIME` | GBIF có ngày trước 1582 | Đặt `datetimeRebaseModeInRead=CORRECTED` (đã cấu hình trong `spark.py`) |
-| `ports are not available ... 8080` khi chạy Airflow | Cổng bị Windows chặn/chiếm | Dùng cổng 8088 (mặc định), đổi bằng `AIRFLOW_PORT` |
-| Quét snapshot GBIF trên AWS quá chậm (44 phút, 32,5 GB, chưa ghi được dòng nào) | Snapshot không chia theo quốc gia, Spark phải quét gần hết | Dùng GBIF Download API (lọc `country` ở phía GBIF) |
+## Engineering notes
 
-## Lưu ý
-- Dữ liệu GBIF có nhiều license (CC0, CC-BY, CC-BY-NC). Giữ cột `license` và ghi nguồn khi công bố kết quả.
-- Chỉ mở rộng ra nhiều quốc gia hoặc toàn cầu từ tuần 6, sau khi pipeline đã đúng trên dữ liệu Việt Nam.
-- `.env` không được commit (đã nằm trong `.gitignore`).
+- **Filter at the source.** Reading the public GBIF snapshot on AWS meant scanning almost all of it to
+  find Vietnam: 44 minutes and 32.5 GB without writing a row. The Download API filters before transfer.
+- **Expect empty files.** GBIF's Parquet output contains zero-byte shards that abort Spark's schema
+  inference, so only non-empty files are read.
+- **Do not trust the country label alone.** A bounding box misses 4,512 mismatched records that GBIF's
+  flag catches, so both checks are applied.
+
+## Roadmap
+
+- [x] Bronze ingestion from GBIF
+- [x] Silver cleaning with quarantine
+- [ ] CI with GitHub Actions
+- [ ] Gold marts with dbt
+- [ ] Dashboard
+- [ ] Incremental ingestion
+- [ ] Climate data and species seasonality analysis
+
+Details: [docs/roadmap.md](docs/roadmap.md) and [docs/vision.md](docs/vision.md).
+
+## Data attribution
+
+Occurrence data comes from [GBIF.org](https://www.gbif.org). Records carry individual licences
+(CC0, CC BY or CC BY-NC), kept in the `license` column. Check them and cite the download before
+publishing results.
