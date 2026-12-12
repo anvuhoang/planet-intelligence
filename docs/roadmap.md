@@ -15,12 +15,11 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 \*Bán thời gian, 10-15 giờ/tuần. Là ước đoán.
 
 ## Thứ tự làm tiếp
-1. Merge Silver đợt 1
-2. CI (GitHub Actions)
-3. Gold bằng dbt
-4. Dashboard nhỏ trên Gold → **mốc đầu tiên đưa vào CV**
-5. Incremental ingestion
-6. Khí hậu (Phase 3)
+1. CI (GitHub Actions)
+2. Gold bằng dbt
+3. Dashboard nhỏ trên Gold → **mốc đầu tiên đưa vào CV**
+4. Incremental ingestion
+5. Khí hậu (Phase 3)
 
 ## Câu hỏi nghiệp vụ
 1. Số loài quan sát theo vùng và thời gian ở Việt Nam?
