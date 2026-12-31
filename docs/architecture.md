@@ -91,10 +91,10 @@ Partition theo `_download_key`, `countrycode`.
 | Truy vết | `_download_key`, `_ingested_at`, `_source` |
 
 ### `lake.silver.occurrence`
-Toàn bộ cột Bronze, thêm `observed_date` (NULL nếu thiếu năm, tháng hoặc ngày).
+Toàn bộ cột Bronze, khôi phục thêm `year`/`month`/`day` từ `eventdate` khi hợp lệ, thêm `observed_date` (DATE) và mã ô lục giác H3 (`h3_res5`, `h3_res7`).
 
 ### `lake.silver.occurrence_quarantine`
-Toàn bộ cột Bronze, thêm `_reject_reason` (nhiều lý do ngăn bằng dấu phẩy).
+Toàn bộ cột Bronze, thêm `_reject_reason` (nhiều lý do ngăn bằng dấu phẩy, bao gồm cả bản sao trùng lặp sinh học).
 
 ## 7. Quy tắc chất lượng
 
@@ -103,8 +103,11 @@ Toàn bộ cột Bronze, thêm `_reject_reason` (nhiều lý do ngăn bằng d�
 | `missing_coordinates` | Vĩ độ hoặc kinh độ trống |
 | `outside_vietnam_box` | Ngoài vĩ độ 6–24 hoặc kinh độ 102–118 |
 | `country_mismatch` | `issue` chứa `COUNTRY_COORDINATE_MISMATCH` |
+| `invalid_coordinate_flag` | `issue` chứa cờ tọa độ lỗi (`ZERO_COORDINATE`, `COORDINATE_INVALID`, `PRESUMED_SWAPPED_COORDINATE`, ...) |
+| `country_or_grid_centroid` | Trùng tâm quốc gia Việt Nam (16°10'N, 107°50'E ± 0,001°) hoặc giao điểm độ nguyên không có độ sai số |
 | `high_uncertainty` | Độ không chắc chắn trên 10.000 m |
 | `invalid_year` | Năm nhỏ hơn 1700 hoặc lớn hơn năm nạp dữ liệu |
+| `duplicate_observation` | Bản ghi quan sát trùng lặp sinh học (cùng loài, tọa độ, `observed_date`, `recordedby`), giữ lại 1 bản có độ chính xác cao nhất |
 
 Dòng thiếu `species`, `year` hoặc độ không chắc chắn **không** bị loại.
 
@@ -132,7 +135,7 @@ Kết quả đo trên dữ liệu hiện tại nằm ở [roadmap.md](roadmap.md
 ## 10. Giới hạn hiện tại
 
 - Hai bảng Silver được ghi lần lượt, không nguyên tử giữa hai bảng.
-- Silver dựng lại toàn bộ, chưa xử lý incremental.
-- Chưa chuẩn hóa tên đồng nghĩa, chưa khử trùng gần giống, chưa có H3.
-- Chưa có CI, giám sát hay cảnh báo.
+- Silver dựng lại toàn bộ, chưa xử lý incremental (`MERGE INTO`).
+- Chưa chuẩn hóa tên đồng nghĩa theo GBIF Backbone API và chưa nối IUCN Red List.
+- Khung lọc biên giới chưa dùng đa giác ranh giới hành chính chi tiết.
 - Mật khẩu mặc định chỉ dành cho máy local.

@@ -33,9 +33,9 @@ flowchart LR
 | Layer | Table | Content |
 |---|---|---|
 | Bronze | `lake.bronze.gbif_occurrence` | Source records (selected columns) plus `_download_key`, `_ingested_at`, `_source`; partitioned by download and country |
-| Silver | `lake.silver.occurrence` | Deduplicated records that pass the quality rules, with `observed_date` |
-| Silver | `lake.silver.occurrence_quarantine` | Rejected records with `_reject_reason` |
-| Gold | `gold.fact_observation`, `dim_*`, `mart_*` | Star schema & marts built with dbt-duckdb from Silver Iceberg tables |
+| Silver | `lake.silver.occurrence` | Deduplicated records that pass the quality rules, with `observed_date`, `h3_res5`, and `h3_res7` |
+| Silver | `lake.silver.occurrence_quarantine` | Rejected records (and biological duplicates) with `_reject_reason` |
+| Gold | `gold.fact_observation`, `dim_*`, `mart_*` | Star schema & H3/regional/quality marts built with dbt-duckdb (45 data tests) |
 
 ## Data quality
 
@@ -43,16 +43,19 @@ Results of the Silver build on the current dataset:
 
 | | Rows | Share |
 |---|---:|---:|
-| Bronze input | 1,490,350 | 100% |
-| Clean | 1,144,618 | 77% |
-| Quarantined | 345,732 | 23% |
+| Bronze input | 1,490,350 | 100.0% |
+| Clean | 1,091,071 | 73.2% |
+| Quarantined | 399,279 | 26.8% |
 
 | Rejection reason | Rule | Rows |
 |---|---|---:|
 | `missing_coordinates` | Latitude or longitude is null | 310,137 |
+| `duplicate_observation` | Secondary biological duplicate (same species, coordinates, date, observer) | 51,194 |
 | `high_uncertainty` | Coordinate uncertainty above 10 km | 27,517 |
 | `country_mismatch` | GBIF flag `COUNTRY_COORDINATE_MISMATCH` | 8,142 |
+| `invalid_coordinate_flag` | GBIF suspicious coordinate flags (`ZERO_COORDINATE`, `PRESUMED_SWAPPED_COORDINATE`, etc.) | 4,550 |
 | `outside_vietnam_box` | Outside latitude 6–24, longitude 102–118 | 3,632 |
+| `country_or_grid_centroid` | Vietnam country centroid (16°10'N, 107°50'E) or unverified integer-degree intersection | 2,577 |
 | `invalid_year` | Before 1700 or after the ingestion year | 3 |
 
 A row can have several reasons, so the reasons add up to more than the quarantined total.

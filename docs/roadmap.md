@@ -8,7 +8,7 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 | Phase | Nội dung | Trạng thái | Ước tính* |
 |---|---|---|---|
 | 1. Core | Nền tảng và Bronze GBIF | 🔄 xong CI & pre-commit; còn lịch chạy & metadata | 3 tuần |
-| 2. Wildlife | Silver, Gold, IUCN, benchmark | 🔄 Silver đợt 1 xong; Gold (dbt) & Dashboard đã có code | 6 tuần |
+| 2. Wildlife | Silver, Gold, IUCN, benchmark | 🔄 Silver đợt 1 & 2 (H3), Gold (dbt) & Dashboard đã chạy thật | 6 tuần |
 | 3. Earth | Khí hậu, nối với Wildlife | ⬜ | 4-5 tuần |
 | 4. Hardening | Dashboard, cloud, demo | ⬜ | 3 tuần |
 
@@ -16,10 +16,10 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 
 ## Thứ tự làm tiếp
 1. ✅ CI (GitHub Actions) & pre-commit
-2. 🔄 Gold bằng dbt (đã xong code + 37 dbt tests trên seed; cần chạy `gold_dbt` trên dữ liệu Silver thật + thêm IUCN)
-3. 🔄 Dashboard nhỏ trên Gold (đã có `dashboard/app.py`; cần mở trên `gold.duckdb` thật + chụp ảnh đưa vào README)
-4. Incremental ingestion
-5. Khí hậu (Phase 3)
+2. ✅ Gold bằng dbt & H3 geospatial (chạy thật trên 1,09 triệu dòng sạch, 45 dbt tests pass)
+3. ✅ Dashboard trên Gold (bản đồ lục giác H3, xu hướng thời gian/tỉnh, chất lượng dữ liệu)
+4. Incremental ingestion (`MERGE INTO`) & IUCN Red List
+5. Khí hậu (Phase 3 — join theo `h3_res5 × month`)
 
 ## Câu hỏi nghiệp vụ
 1. Số loài quan sát theo vùng và thời gian ở Việt Nam?
@@ -64,23 +64,23 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 - ✅ Tạo cột `observed_date`; giữ dòng thiếu `species` để thống kê theo họ, chi
 - ✅ Bảng đếm số dòng bị loại theo từng lý do (xem "Số liệu đã đo")
 
-### Silver đợt 2
-- ⬜ Chuẩn hóa taxonomy (đồng nghĩa, hạng phân loại)
-- ⬜ Khử trùng nâng cao (cùng loài, địa điểm, thời gian, người ghi)
-- ⬜ Gắn ô H3 (độ phân giải 5-8)
-- ⬜ Tọa độ trùng tâm quốc gia/tỉnh, kiểm tra theo biên giới thật
-- ⬜ Dùng `eventdate` khi thiếu `year`/`month`/`day`
+### Silver đợt 2 🔄
+- ⬜ Chuẩn hóa taxonomy (đồng nghĩa từ GBIF Backbone API)
+- ✅ Khử trùng nâng cao (cùng loài, tọa độ, ngày quan sát, người ghi → đưa bản sao phụ vào quarantine với lý do `duplicate_observation`)
+- ✅ Gắn ô lục giác H3 (`h3_res5` ~253 km² và `h3_res7` ~5,16 km²)
+- ✅ Phát hiện tọa độ trùng tâm quốc gia Việt Nam (16°10'N, 107°50'E) và giao điểm lưới độ nguyên không có độ sai số; còn biên giới đa giác chi tiết làm sau
+- ✅ Khôi phục `observed_date`, `year`, `month` từ `eventdate` (tránh tạo đỉnh giả ngày 01/01 với khoảng cả năm/cả tháng)
 
 ### Gold bằng dbt
 - ✅ Cài dbt (`dbt-duckdb` đọc Iceberg trên MinIO), DAG `gold_dbt`
-- ✅ Mô hình: `fact_observation`, `dim_species`, `dim_location`, `dim_time`, `dim_dataset`
-- ✅ Marts: số loài theo vùng/thời gian (`mart_species_by_region_time`), chất lượng theo nguồn (`mart_data_quality_by_source`), tổng hợp phân loại (`mart_taxonomic_summary`)
+- ✅ Mô hình: `fact_observation`, `dim_species`, `dim_location` (có `h3_res5`, `h3_res7`), `dim_time`, `dim_dataset`
+- ✅ Marts: `mart_species_by_h3`, `mart_species_by_region_time`, `mart_data_quality_by_source`, `mart_taxonomic_summary`
 - ⬜ IUCN Red List (token API), join trạng thái bảo tồn vào `dim_species`
-- ✅ dbt tests (37 tests: `not_null`, `unique`, `relationships`, `accepted_values`)
-- ⬜ Chạy `gold_dbt` trên 1,14 triệu dòng Silver thật và ghi lại số liệu đo
+- ✅ dbt tests (45 tests: `not_null`, `unique`, `relationships`, `accepted_values`)
+- ✅ Chạy `gold_dbt` trên dữ liệu Silver thật (build 11 models trong 8,3s; 45 tests trong 4,0s)
 
 ### Dashboard nhỏ (ngay sau Gold)
-- ✅ Đọc mart Gold (`dashboard/app.py` bằng Streamlit + Plotly): hiển thị quan sát theo năm/tỉnh/họ, bản đồ mật độ quan sát, chất lượng dữ liệu
+- ✅ Đọc mart Gold (`dashboard/app.py` bằng Streamlit + Plotly + H3): bản đồ lục giác H3 theo độ giàu loài / số lượt quan sát, thống kê năm/tỉnh/họ và chất lượng dữ liệu
 - ⬜ Ảnh chụp màn hình trong README
 
 ### Incremental ingestion
@@ -116,14 +116,17 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 | Bước | Số liệu |
 |---|---|
 | Bronze | 1.490.350 dòng, file tải 308 MB |
-| Silver, đạt | 1.144.618 dòng (77%) |
-| Silver, quarantine | 345.732 dòng (23%) |
-| Thiếu tọa độ | 310.137 |
-| Độ không chắc chắn trên 10 km | 27.517 |
-| GBIF gắn cờ sai quốc gia | 8.142 |
-| Ngoài khung Việt Nam | 3.632 |
-| Năm vô lý | 3 |
-| Thời gian chạy Silver | 55 giây khi máy đủ tài nguyên |
+| Silver (đợt 2 + H3), đạt | 1.091.071 dòng (73,2%), phủ 1.924 ô `h3_res5` và 15.117 ô `h3_res7` |
+| Silver (đợt 2), quarantine | 399.279 dòng (26,8%) |
+| Thiếu tọa độ (`missing_coordinates`) | 310.137 |
+| Trùng lặp quan sát sinh học (`duplicate_observation`) | 51.194 |
+| Độ không chắc chắn trên 10 km (`high_uncertainty`) | 27.517 |
+| GBIF gắn cờ sai quốc gia (`country_mismatch`) | 8.142 |
+| Cờ tọa độ bất thường của GBIF (`invalid_coordinate_flag`) | 4.550 |
+| Ngoài khung Việt Nam (`outside_vietnam_box`) | 3.632 |
+| Tâm quốc gia / giao điểm lưới độ nguyên (`country_or_grid_centroid`) | 2.577 |
+| Năm vô lý (`invalid_year`) | 3 |
+| Gold (`dbt-duckdb`) | 11 models chạy trong 8,3 giây; 45 data tests pass trong 4,0 giây |
 
 Một dòng có thể dính nhiều lý do, nên tổng theo lý do lớn hơn số dòng quarantine.
 
