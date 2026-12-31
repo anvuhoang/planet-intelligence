@@ -1,4 +1,4 @@
-"""DAG Bronze: GBIF Download API -> Iceberg (lake.bronze.gbif_occurrence).
+"""Bronze DAG: GBIF Download API -> Iceberg (lake.bronze.gbif_occurrence).
 
 request_download -> wait_for_download -> fetch -> load_bronze
 """
@@ -13,15 +13,15 @@ from airflow.decorators import dag, task
 
 @dag(
     dag_id="bronze_gbif",
-    description="Lấy dữ liệu GBIF theo quốc gia qua Download API và nạp vào Iceberg Bronze",
-    schedule=None,  # Phase 1 sau: lịch hàng tháng
+    description="Request a country-filtered GBIF archive and load it into Bronze Iceberg",
+    schedule=None,
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["bronze", "gbif"],
     default_args={"retries": 1, "retry_delay": timedelta(minutes=2)},
 )
 def bronze_gbif():
-    # Import trong task để DAG parse nhanh (không nạp Spark/requests khi scheduler quét file)
+    # Lazy imports inside tasks keep Airflow scheduler DAG parsing fast
 
     @task
     def request_download() -> str:
@@ -39,7 +39,7 @@ def bronze_gbif():
         info = gbif_download.get_status(key)
         status = info.get("status")
         if status in gbif_download.FAILED_STATES:
-            raise gbif_download.DownloadFailed(f"Download {key} kết thúc với trạng thái {status}")
+            raise gbif_download.DownloadFailed(f"Download {key} ended with status {status}")
         if status == "SUCCEEDED":
             return PokeReturnValue(is_done=True, xcom_value=info)
         return PokeReturnValue(is_done=False)

@@ -1,138 +1,127 @@
-# Kiến trúc
+# System Architecture
 
-Tài liệu mô tả hệ thống **đang chạy**. Phần chưa làm được ghi rõ là "dự kiến".
-Xem thêm: [vision.md](vision.md) · [roadmap.md](roadmap.md) · [operations.md](operations.md)
+This document describes the **running system**. Planned extensions are explicitly labeled.
+Related documents: [README](../README.md) · [operations.md](operations.md)
 
-## 1. Tổng quan
+## 1. End-to-End Data Flow
 
 ```mermaid
 flowchart LR
-    API[GBIF Download API] -->|zip| VOL[(Volume gbif-data<br/>Parquet)]
-    VOL -->|Spark| BZ[(bronze.gbif_occurrence)]
-    BZ -->|Spark| SV[(silver.occurrence)]
-    BZ -->|Spark| QR[(silver.occurrence_quarantine)]
-    SV -.dự kiến.-> GD[(Gold, dbt)]
-    GD -.dự kiến.-> DB[Dashboard]
+    GBIF[GBIF Download API] -->|Parquet zip| VOL[(Docker Volume<br/>gbif-data)]
+    IUCN[IUCN Red List DwC-A] -->|TSV zip| VOL
+    VOL -->|PySpark| BZG[(bronze.gbif_occurrence)]
+    VOL -->|PySpark| BZI[(bronze.iucn_redlist)]
+    BZG -->|PySpark + H3 + Polygons| SVG[(silver.occurrence)]
+    BZG -->|PySpark| QRG[(silver.occurrence_quarantine)]
+    BZI -->|PySpark| SVI[(silver.iucn_redlist)]
+    SVG -->|dbt-duckdb| GLD[(Gold Star Schema & Marts)]
+    QRG -->|dbt-duckdb| GLD
+    SVI -->|dbt-duckdb| GLD
+    GLD --> DSH[Streamlit + Plotly Dashboard]
 ```
 
-Các bảng là bảng Apache Iceberg, file nằm trong MinIO, bucket `warehouse`.
+Bronze and Silver tables are stored in Apache Iceberg format inside MinIO (`warehouse` bucket).
+Gold marts are materialized by `dbt-duckdb` directly from the Silver Iceberg tables over S3.
 
-## 2. Thành phần
+## 2. Runtime Components
 
-| Dịch vụ (Docker Compose) | Vai trò |
+| Docker Compose Service | Role |
 |---|---|
-| `airflow-webserver` | Giao diện Airflow, cổng `AIRFLOW_PORT` (mặc định 8088) |
-| `airflow-scheduler` | Lập lịch và chạy task. Spark chạy ngay trong container này |
-| `airflow-init` | Khởi tạo database và tài khoản quản trị, chạy một lần |
-| `postgres` | Lưu trạng thái của Airflow. Không chứa dữ liệu khoa học |
-| `minio` | Lưu trữ tương thích S3 cho các bảng Iceberg |
-| `jupyter` | JupyterLab để khám phá dữ liệu, chỉ mở trên `127.0.0.1:8888` |
+| `airflow-webserver` | Airflow web UI exposed on `AIRFLOW_PORT` (default `8088`) |
+| `airflow-scheduler` | Schedules tasks and executes local PySpark and `dbt` jobs |
+| `airflow-init` | One-shot database migration and admin account bootstrap |
+| `postgres` | Airflow metadata database (stores orchestration state, not scientific data) |
+| `minio` | S3-compatible object storage hosting the Apache Iceberg warehouse |
+| `jupyter` | Local-only JupyterLab (`127.0.0.1:8888`) for interactive Spark SQL exploration |
 
-| Volume | Nội dung | Mất thì sao |
+| Named Volume | Contents | Recovery if Lost |
 |---|---|---|
-| `minio-data` | Các bảng Bronze và Silver | Chạy lại hai DAG |
-| `gbif-data` | File GBIF đã giải nén | Tải lại từ GBIF |
-| `postgres-data` | Lịch sử chạy của Airflow | Mất lịch sử |
-| `spark-ivy` | Thư viện JAR của Spark | Tự tải lại |
-| `airflow-logs` | Log của task | Mất log |
+| `minio-data` | Bronze and Silver Iceberg tables | Rerun `bronze_gbif`, `iucn_redlist`, and `silver_occurrence` |
+| `gbif-data` | Extracted GBIF & IUCN archives plus `gold.duckdb` | Re-downloaded automatically on next DAG run |
+| `postgres-data` | Airflow DAG run history | Run history resets |
+| `spark-ivy` | Cached Maven JARs for Iceberg and Hadoop AWS | Re-downloaded automatically by Spark |
+| `airflow-logs` | Airflow task execution logs | Historical task logs lost |
 
-## 3. Tổ chức code
+## 3. Repository Layout
 
-```
-dags/                          chỉ điều phối: nối task, không chứa logic
+```text
+dags/                          Thin Airflow DAGs (wiring only, no business logic)
 src/biodiversity_lakehouse/
-  config.py                    Settings đọc từ .env
-  spark.py                     build_spark(): Spark + Iceberg + S3A
-  ingestion/gbif_download.py   gọi API GBIF, tải và giải nén (không dùng Spark)
-  ingestion/gbif.py            ghi Bronze
-  silver/occurrence.py         quy tắc làm sạch
-tests/                         test đơn vị và test nạp DAG
+  config.py                    Typed environment settings (pydantic-settings)
+  spark.py                     build_spark(): SparkSession + Iceberg + S3A
+  ingestion/
+    base.py                    Shared IngestionSource protocol across sources
+    gbif_download.py           GBIF Download API client, polling, and archive extraction
+    gbif.py                    GBIF Bronze Iceberg writer
+    iucn.py                    IUCN Red List DwC-A parser and Bronze/Silver writer
+  silver/
+    boundaries.py              Vectorized Natural Earth polygon border validation
+    data/boundaries.json       Bundled 1:50m Vietnam & neighboring land polygons
+    occurrence.py              Taxonomy normalization, date recovery, quality rules, H3 indexing
+dbt/                           dbt-duckdb project (staging views, star schema, analytical marts, tests)
+dashboard/app.py               Streamlit + Plotly interactive H3 & conservation dashboard
+tests/                         Unit, PySpark, and DAG import tests
 ```
 
-Logic nằm ở `src/` nên test được mà không cần chạy Airflow. DAG import thư viện bên trong task để
-scheduler đọc file nhanh.
+All transformation logic lives under `src/` and `dbt/` so it can be unit-tested without starting
+Airflow. DAG files perform lazy imports inside tasks so scheduler parsing stays lightweight.
 
-## 4. Luồng Bronze (DAG `bronze_gbif`)
+## 4. Orchestration Pipelines (Airflow)
 
-| Task | Việc làm | Trả về |
-|---|---|---|
-| `request_download` | Gửi yêu cầu `COUNTRY = VN`, định dạng `SIMPLE_PARQUET`. Nếu có `GBIF_DOWNLOAD_KEY` thì dùng lại | download key |
-| `wait_for_download` | Sensor chế độ `reschedule`, hỏi trạng thái mỗi 60 giây, tối đa 3 giờ | thông tin download |
-| `fetch` | Tải zip, giải nén, xóa zip, đánh dấu `_SUCCESS` | đường dẫn thư mục |
-| `load_bronze` | Spark đọc Parquet, chọn cột, thêm metadata, ghi Iceberg | số dòng |
+### `bronze_gbif`
+`request_download -> wait_for_download -> fetch -> load_bronze`
+- Submits a server-side `COUNTRY = VN` filter in `SIMPLE_PARQUET` format (or reuses `GBIF_DOWNLOAD_KEY`).
+- Uses a `reschedule`-mode sensor polling every 60 seconds so worker slots are never blocked while GBIF prepares the archive.
+- Filters out 0-byte Parquet shards before reading and writes idempotently to `lake.bronze.gbif_occurrence` partitioned by `(_download_key, countrycode)`.
 
-Mỗi task thử lại 1 lần sau 2 phút.
+### `iucn_redlist`
+`fetch_archive -> load_tables`
+- Downloads the official IUCN Red List Darwin Core Archive hosted on GBIF (`iucn-latest.zip`).
+- Loads raw global assessments into `lake.bronze.iucn_redlist` and builds a deduplicated binomial lookup table `lake.silver.iucn_redlist` covering both accepted names and taxonomic synonyms (`acceptedNameUsageID`).
 
-## 5. Luồng Silver (DAG `silver_occurrence`)
+### `silver_occurrence`
+`build_silver`
+1. Selects the latest GBIF snapshot and deduplicates primary keys by `gbifid`.
+2. Standardizes taxonomic ranks, title-cases higher taxa, derives `canonical_species`, and flags synonyms/infraspecific records (`is_synonym_or_infraspecific`).
+3. Recovers missing temporal fields (`observed_date`, `year`, `month`, `day`) from ISO `eventdate` strings while avoiding artificial January-1 spikes on whole-year/whole-month intervals.
+4. Evaluates spatial polygon boundaries, centroid checks, GBIF issue flags, uncertainty thresholds, and biological duplicate detection.
+5. Attaches H3 hexagonal indices (`h3_res5` ~253 km², `h3_res7` ~5.16 km²) to clean records and routes all rejected rows to `lake.silver.occurrence_quarantine`.
 
-Một task `build_silver`:
+### `gold_dbt`
+`dbt_run -> dbt_test -> dbt_docs`
+- Reads Silver Iceberg tables directly from MinIO via DuckDB's `iceberg` and `httpfs` extensions.
+- Materializes the Gold star schema (`fact_observation`, `dim_species`, `dim_location`, `dim_time`, `dim_dataset`) and analytical marts (`mart_species_by_h3`, `mart_threatened_species`, `mart_species_by_region_time`, `mart_taxonomic_summary`, `mart_data_quality_by_source`).
+- Runs data quality assertions and generates the dbt documentation catalog.
 
-1. Lấy lần tải GBIF mới nhất (theo `_ingested_at`).
-2. Khử trùng theo `gbifid`.
-3. Gắn lý do loại cho từng dòng.
-4. Ghi dòng đạt vào `silver.occurrence`, dòng không đạt vào `silver.occurrence_quarantine`.
-5. Trả về số dòng đạt, số dòng loại và số dòng theo từng lý do.
+## 5. Silver Data Quality Rules
 
-DAG chạy tay sau khi Bronze thành công.
-
-## 6. Mô hình dữ liệu
-
-### `lake.bronze.gbif_occurrence`
-Partition theo `_download_key`, `countrycode`.
-
-| Nhóm | Cột |
+| Reason Code | Rejection Condition |
 |---|---|
-| Định danh | `gbifid`, `datasetkey`, `occurrenceid` |
-| Phân loại | `kingdom`, `phylum`, `class`, `order`, `family`, `genus`, `species`, `scientificname`, `taxonkey`, `specieskey`, `taxonrank` |
-| Địa điểm | `countrycode`, `stateprovince`, `decimallatitude`, `decimallongitude`, `coordinateuncertaintyinmeters` |
-| Thời gian | `eventdate`, `year`, `month`, `day` |
-| Nguồn gốc | `basisofrecord`, `individualcount`, `institutioncode`, `recordedby`, `license` |
-| Chất lượng | `issue` (cờ do GBIF gắn) |
-| Truy vết | `_download_key`, `_ingested_at`, `_source` |
+| `missing_coordinates` | `decimallatitude` or `decimallongitude` is null |
+| `outside_vietnam_box` | Outside coarse bounding box (latitude 6–24°N, longitude 102–118°E) |
+| `outside_vietnam_border` | Inside a neighboring country's terrestrial polygon (`LAO`, `KHM`, `THA`, `CHN`, etc.) beyond a 0.04° frontier buffer |
+| `country_mismatch` | GBIF `issue` contains `COUNTRY_COORDINATE_MISMATCH` |
+| `invalid_coordinate_flag` | GBIF `issue` contains `ZERO_COORDINATE`, `COORDINATE_INVALID`, `COORDINATE_OUT_OF_RANGE`, `PRESUMED_SWAPPED_COORDINATE`, or `COORDINATE_REPROJECTION_SUSPICIOUS` |
+| `country_or_grid_centroid` | Within 0.001° (~110 m) of known national/provincial gazetteer centroids or on an unverified integer-degree intersection |
+| `high_uncertainty` | `coordinateuncertaintyinmeters > 10,000` m |
+| `invalid_year` | Year earlier than 1700 or later than the ingestion year |
+| `duplicate_observation` | Secondary biological copy sharing `(species, decimallatitude, decimallongitude, observed_date, recordedby)`; the lowest-uncertainty record is retained |
 
-### `lake.silver.occurrence`
-Toàn bộ cột Bronze, thêm `observed_date` (NULL nếu thiếu năm, tháng hoặc ngày).
+Records lacking a species binomial or uncertainty value are retained so higher-taxon and historical distributions remain complete.
 
-### `lake.silver.occurrence_quarantine`
-Toàn bộ cột Bronze, thêm `_reject_reason` (nhiều lý do ngăn bằng dấu phẩy).
+## 6. Key Design Decisions
 
-## 7. Quy tắc chất lượng
-
-| Mã lý do | Điều kiện loại |
-|---|---|
-| `missing_coordinates` | Vĩ độ hoặc kinh độ trống |
-| `outside_vietnam_box` | Ngoài vĩ độ 6–24 hoặc kinh độ 102–118 |
-| `country_mismatch` | `issue` chứa `COUNTRY_COORDINATE_MISMATCH` |
-| `high_uncertainty` | Độ không chắc chắn trên 10.000 m |
-| `invalid_year` | Năm nhỏ hơn 1700 hoặc lớn hơn năm nạp dữ liệu |
-
-Dòng thiếu `species`, `year` hoặc độ không chắc chắn **không** bị loại.
-
-Kết quả đo trên dữ liệu hiện tại nằm ở [roadmap.md](roadmap.md#số-liệu-đã-đo).
-
-## 8. Chạy lại (idempotency)
-
-| Bước | Cách làm | Đã kiểm chứng |
+| Decision | Rationale | Trade-off |
 |---|---|---|
-| Tải file | Bỏ qua nếu có `_SUCCESS` | Có (test và lần chạy lại `load_bronze`) |
-| Bronze | Ghi đè đúng partition của download key | Chưa thử ghi đè trên dữ liệu thật |
-| Silver | Dựng lại toàn bộ (`createOrReplace`) | Có: hai lần chạy cho cùng số dòng |
+| GBIF Download API over AWS public snapshot | Global Parquet snapshot is not partitioned by country; filtering locally scanned 32.5 GB in 44 min with zero output | ~17 min asynchronous preparation wait on GBIF's servers |
+| Apache Iceberg with Hadoop catalog on MinIO | Zero extra catalog daemon for local development | Not intended for high-concurrency multi-writer workloads |
+| Natural Earth polygon check + GBIF flags | Catches cross-border inland points inside the coarse bounding box while preserving Vietnam's coastal waters and offshore islands (Hoang Sa, Truong Sa) | 1:50m coastline resolution requires a small 0.04° frontier buffer |
+| Quarantine table over `DELETE` / `WHERE` filtering | Preserves full lineage and enables per-institution data quality marts | Additional storage for quarantined rows |
+| `dbt-duckdb` reading Iceberg directly | Eliminates an always-on Spark Thrift Server JVM and runs Gold builds + 50+ data tests in seconds | Single-node analytical engine |
 
-## 9. Quyết định thiết kế
+## 7. Current Limitations
 
-| Quyết định | Lý do | Đánh đổi |
-|---|---|---|
-| Download API thay vì snapshot AWS | Snapshot không chia theo quốc gia, phải quét gần hết | Phải chờ GBIF chuẩn bị file (khoảng 17 phút) |
-| Iceberg với Hadoop catalog | Không cần dịch vụ catalog khi chạy local | Không phù hợp nhiều tiến trình ghi đồng thời |
-| Airflow + LocalExecutor | Quản lý DAG, retry và sensor rõ ràng, đủ gọn cho một máy | Không phân tán |
-| Spark local trong task | Đơn giản, đủ cho 1,5 triệu dòng | Phải tách cluster khi mở rộng |
-| Quarantine thay vì xóa | Kiểm tra lại được, đo được chất lượng | Tốn thêm dung lượng |
-| Khung tọa độ kết hợp cờ GBIF | Mỗi cách bắt được lỗi cách kia sót | Khung còn thô, chưa dùng biên giới thật |
-
-## 10. Giới hạn hiện tại
-
-- Hai bảng Silver được ghi lần lượt, không nguyên tử giữa hai bảng.
-- Silver dựng lại toàn bộ, chưa xử lý incremental.
-- Chưa chuẩn hóa tên đồng nghĩa, chưa khử trùng gần giống, chưa có H3.
-- Chưa có CI, giám sát hay cảnh báo.
-- Mật khẩu mặc định chỉ dành cho máy local.
+- Clean and quarantine Silver tables are replaced sequentially rather than in a single multi-table transaction.
+- Silver currently performs a deterministic full rebuild (`createOrReplace`); incremental `MERGE INTO` is scheduled next.
+- Synonym resolution covers GBIF Backbone species mappings and IUCN Red List synonyms; external fuzzy taxonomic matching is not yet applied.
+- Default credentials in `.env.example` are strictly for isolated local development.

@@ -1,4 +1,4 @@
-"""DAG Silver: lake.bronze.gbif_occurrence -> lake.silver.occurrence (+ quarantine)."""
+"""Silver DAG: lake.bronze.gbif_occurrence -> lake.silver.occurrence (+ quarantine)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from airflow.decorators import dag, task
 
 @dag(
     dag_id="silver_occurrence",
-    description="Làm sạch occurrence từ Bronze, đưa dòng lỗi vào quarantine",
-    schedule=None,  # chạy tay sau bronze_gbif
+    description="Clean Bronze occurrences, enrich H3/taxonomy, and quarantine rejected rows",
+    schedule=None,
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
-    tags=["silver", "gbif"],
+    tags=["silver", "gbif", "h3"],
     default_args={"retries": 1, "retry_delay": timedelta(minutes=2)},
 )
 def silver_occurrence():

@@ -1,4 +1,6 @@
 .env
+.local/
+.vscode/
 __pycache__/
 *.pyc
 .venv/
@@ -8,6 +10,7 @@ __pycache__/
 spark-warehouse/
 metastore_db/
 derby.log
+/data/
 dbt/target/
 dbt/logs/
 dbt/.user.yml

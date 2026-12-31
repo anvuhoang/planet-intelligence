@@ -13,6 +13,8 @@ select
         '|',
         coalesce(country_code, ''),
         coalesce(state_province, ''),
+        coalesce(h3_res5, ''),
+        coalesce(h3_res7, ''),
         cast(round(decimal_latitude, 2) as varchar),
         cast(round(decimal_longitude, 2) as varchar)
     )) as location_dim_key,
@@ -29,6 +31,8 @@ select
         coalesce(license, ''),
         coalesce(basis_of_record, '')
     )) as dataset_dim_key,
+    h3_res5,
+    h3_res7,
     decimal_latitude,
     decimal_longitude,
     coordinate_uncertainty_m,
