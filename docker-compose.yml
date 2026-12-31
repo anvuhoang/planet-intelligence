@@ -2,6 +2,7 @@ name: biodiversity-lakehouse
 
 x-airflow-common: &airflow-common
   build: .
+  image: biodiversity-lakehouse-airflow:local
   env_file: .env
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -17,8 +18,8 @@ x-airflow-common: &airflow-common
     - ./dashboard:/opt/airflow/dashboard
     - ./pyproject.toml:/opt/airflow/pyproject.toml:ro
     - airflow-logs:/opt/airflow/logs
-    - spark-ivy:/home/airflow/.ivy2   # cache JAR của Spark (~320 MB), tránh tải lại
-    - gbif-data:/opt/airflow/data     # file GBIF đã tải về, tránh tải lại
+    - spark-ivy:/home/airflow/.ivy2   # Spark JAR cache (~320 MB) persisted across restarts
+    - gbif-data:/opt/airflow/data     # Extracted source archives & DuckDB Gold database
   depends_on: &airflow-depends
     postgres:
       condition: service_healthy
@@ -27,14 +28,14 @@ x-airflow-common: &airflow-common
 
 services:
   minio:
-    # MinIO không còn đăng image chính thức trên Docker Hub/quay.io; dùng bản Bitnami legacy (pin tag).
+    # Official MinIO images are no longer published on Docker Hub; use pinned Bitnami legacy tag
     image: bitnamilegacy/minio:2025.7.23
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_DEFAULT_BUCKETS: ${WAREHOUSE_BUCKET:-warehouse},${RAW_BUCKET:-raw}
     ports:
-      - "9000:9000"   # S3 API (bản này không có web console)
+      - "9000:9000"   # S3 API endpoint (no web console in this image)
     volumes:
       - minio-data:/bitnami/minio/data
     healthcheck:
@@ -68,8 +69,7 @@ services:
           --password "$${AIRFLOW_ADMIN_PASSWORD:-airflow}" \
           --firstname Admin --lastname User --role Admin --email admin@example.com || true
 
-  # Spark chạy local[*] bên trong task Airflow ở giai đoạn đầu.
-  # Khi mở rộng toàn cầu (tuần 6) sẽ thêm spark-master/spark-worker tại đây.
+  # Spark runs in local[*] mode inside Airflow task workers during single-node phases
   airflow-webserver:
     <<: *airflow-common
     command: webserver

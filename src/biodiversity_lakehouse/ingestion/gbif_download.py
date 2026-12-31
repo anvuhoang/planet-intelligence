@@ -1,7 +1,7 @@
-"""Lấy dữ liệu GBIF qua Download API (lọc theo quốc gia ở phía GBIF).
+"""GBIF Download API client (server-side country filtering before transfer).
 
-Luồng: yêu cầu download -> chờ GBIF chuẩn bị -> tải file zip -> giải nén ra thư mục cục bộ.
-Dùng API công khai https://api.gbif.org/v1 (cần tài khoản gbif.org, xác thực Basic).
+Flow: request download -> poll until GBIF prepares archive -> download zip -> extract locally.
+Uses the public API https://api.gbif.org/v1 with HTTP Basic authentication.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from ..config import Settings
 API = "https://api.gbif.org/v1"
 FORMAT = "SIMPLE_PARQUET"
 
-# Trạng thái kết thúc không thành công
 FAILED_STATES = {"CANCELLED", "KILLED", "FAILED", "SUSPENDED", "FILE_ERASED"}
 
 
@@ -29,7 +28,7 @@ def _auth(settings: Settings) -> tuple[str, str]:
     user = settings.gbif_user
     password = settings.gbif_password.get_secret_value()
     if not user or not password:
-        raise DownloadFailed("Thiếu GBIF_USER / GBIF_PASSWORD trong .env")
+        raise DownloadFailed("Missing GBIF_USER or GBIF_PASSWORD in .env")
     return user, password
 
 
@@ -42,7 +41,7 @@ def build_request_body(settings: Settings) -> dict:
 
 
 def request_download(settings: Settings, session: requests.Session | None = None) -> str:
-    """Tạo yêu cầu download mới và trả về download key. Dùng lại key có sẵn nếu được đặt."""
+    """Submit a new download request and return its key, or reuse an existing configured key."""
     if settings.gbif_download_key:
         return settings.gbif_download_key
     s = session or requests.Session()
@@ -69,7 +68,7 @@ def wait_until_ready(
     session: requests.Session | None = None,
     sleep=time.sleep,
 ) -> dict:
-    """Chờ download ở trạng thái SUCCEEDED; báo lỗi nếu thất bại hoặc quá thời gian."""
+    """Poll until the download reaches SUCCEEDED; raise DownloadFailed on failure or timeout."""
     deadline = time.monotonic() + settings.gbif_timeout_minutes * 60
     while True:
         info = get_status(key, session)
@@ -77,9 +76,9 @@ def wait_until_ready(
         if status == "SUCCEEDED":
             return info
         if status in FAILED_STATES:
-            raise DownloadFailed(f"Download {key} kết thúc với trạng thái {status}")
+            raise DownloadFailed(f"Download {key} ended with terminal status {status}")
         if time.monotonic() > deadline:
-            msg = f"Download {key} chưa xong sau {settings.gbif_timeout_minutes} phút"
+            msg = f"Download {key} did not complete within {settings.gbif_timeout_minutes} minutes"
             raise DownloadFailed(msg)
         sleep(settings.gbif_poll_seconds)
 
@@ -90,7 +89,7 @@ def fetch_and_extract(
     settings: Settings,
     session: requests.Session | None = None,
 ) -> Path:
-    """Tải file zip (bỏ qua nếu đã có) và giải nén. Trả về thư mục chứa các file Parquet."""
+    """Download the zip archive (skipping if _SUCCESS exists) and extract Parquet shards."""
     target = Path(settings.gbif_data_dir) / key
     done_marker = target / "_SUCCESS"
     if done_marker.exists():

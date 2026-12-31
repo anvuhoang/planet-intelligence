@@ -1,4 +1,4 @@
-"""DAG Gold: Silver Iceberg -> DuckDB Gold star schema & marts via dbt."""
+"""Gold DAG: Silver Iceberg tables -> DuckDB Gold star schema & marts via dbt."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ def _run_dbt(*args: str) -> None:
 
 @dag(
     dag_id="gold_dbt",
-    description="Xây dựng tầng Gold (star schema & marts) từ Silver bằng dbt-duckdb",
-    schedule=None,  # chạy tay sau silver_occurrence
+    description="Build Gold star schema and biodiversity marts from Silver Iceberg tables via dbt",
+    schedule=None,
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["gold", "dbt"],
@@ -55,7 +55,11 @@ def gold_dbt():
     def dbt_test() -> None:
         _run_dbt("test")
 
-    dbt_run() >> dbt_test()
+    @task
+    def dbt_docs() -> None:
+        _run_dbt("docs", "generate")
+
+    dbt_run() >> dbt_test() >> dbt_docs()
 
 
 gold_dbt()
