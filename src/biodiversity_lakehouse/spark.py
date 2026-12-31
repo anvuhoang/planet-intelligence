@@ -8,7 +8,7 @@ AWS_SDK = "com.amazonaws:aws-java-sdk-bundle:1.12.262"
 
 
 def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | None = None):
-    """SparkSession local[*] với Iceberg (Hadoop catalog) trên MinIO."""
+    """Build a local[*] SparkSession configured for Apache Iceberg (Hadoop catalog) on MinIO."""
     s = settings or get_settings()
     return (
         SparkSession.builder.appName(app_name)
@@ -21,14 +21,14 @@ def build_spark(app_name: str = "biodiversity-lakehouse", settings: Settings | N
             "spark.sql.extensions",
             "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
         )
-        # GBIF có ngày rất cũ (mẫu vật trước 1582); đọc theo lịch Gregorian thay vì báo lỗi
+        # Museum specimens predate 1582; read dates using the proleptic Gregorian calendar
         .config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED")
         .config("spark.sql.parquet.int96RebaseModeInRead", "CORRECTED")
-        # Catalog `lake`: bảng Iceberg lưu ở s3a://warehouse/
+        # Iceberg catalog `lake` backed by s3a://warehouse/
         .config("spark.sql.catalog.lake", "org.apache.iceberg.spark.SparkCatalog")
         .config("spark.sql.catalog.lake.type", "hadoop")
         .config("spark.sql.catalog.lake.warehouse", s.warehouse_path)
-        # S3A -> MinIO (ghi)
+        # S3A connection to MinIO
         .config("spark.hadoop.fs.s3a.endpoint", s.s3_endpoint)
         .config("spark.hadoop.fs.s3a.access.key", s.minio_root_user)
         .config("spark.hadoop.fs.s3a.secret.key", s.minio_root_password)

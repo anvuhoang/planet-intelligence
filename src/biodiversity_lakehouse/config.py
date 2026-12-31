@@ -7,27 +7,31 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # S3 / MinIO
+    # S3 / MinIO storage
     s3_endpoint: str = "http://localhost:9000"
     minio_root_user: str = "minioadmin"
     minio_root_password: str = "minioadmin"
     warehouse_bucket: str = "warehouse"
     raw_bucket: str = "raw"
 
-    # Spark (local mode): heap nhỏ + nhiều luồng sẽ gây OutOfMemory khi đọc Parquet của GBIF
+    # Spark local mode: sufficient heap with bounded threads prevents OOM on large Parquet shards
     spark_driver_memory: str = "4g"
     spark_cores: int = 4
 
-    # GBIF Download API (tài khoản gbif.org)
+    # GBIF Download API (gbif.org account)
     gbif_user: str = ""
     gbif_password: SecretStr = SecretStr("")
     gbif_country: str = "VN"
-    # Đặt key để dùng lại một download đã có, tránh yêu cầu GBIF tạo file mới
+    # Optional existing download key to reuse a prepared archive instead of requesting a new one
     gbif_download_key: str = ""
-    # Nơi lưu file tải về (volume Docker); giữ lại để không tải lại
+    # Persistent Docker volume path for extracted downloads
     gbif_data_dir: str = "/opt/airflow/data/gbif"
     gbif_poll_seconds: int = 30
     gbif_timeout_minutes: int = 120
+
+    # IUCN Red List Darwin Core Archive hosted on GBIF
+    iucn_dwca_url: str = "https://hosted-datasets.gbif.org/datasets/iucn/iucn-latest.zip"
+    iucn_data_dir: str = "/opt/airflow/data/iucn"
 
     @property
     def warehouse_path(self) -> str:

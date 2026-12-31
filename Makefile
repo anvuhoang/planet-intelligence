@@ -1,20 +1,21 @@
-.PHONY: help init up down logs shell test lint dbt-run dbt-test dashboard
+.PHONY: help init up down logs shell test lint dbt-run dbt-test dbt-docs dashboard
 
 help:
-	@echo "make init      - tạo .env từ .env.example"
-	@echo "make up        - build và chạy MinIO + Postgres + Airflow (UI: :8080)"
-	@echo "make down      - dừng dịch vụ"
-	@echo "make logs      - xem log scheduler"
-	@echo "make shell     - mở shell trong container scheduler"
-	@echo "make test      - chạy pytest trong container"
-	@echo "make lint      - ruff check"
-	@echo "make dbt-run   - chạy dbt Gold models trong container"
-	@echo "make dbt-test  - chạy dbt tests trong container"
-	@echo "make dashboard - chạy Streamlit dashboard trên máy local"
+	@echo "make init      - create .env from .env.example if missing"
+	@echo "make up        - build and start MinIO, Postgres, Airflow, and JupyterLab"
+	@echo "make down      - stop all services"
+	@echo "make logs      - tail airflow-scheduler logs"
+	@echo "make shell     - open a bash shell inside airflow-scheduler"
+	@echo "make test      - run pytest suite inside container"
+	@echo "make lint      - run ruff linter inside container"
+	@echo "make dbt-run   - run dbt Gold models inside container"
+	@echo "make dbt-test  - run dbt Gold data tests inside container"
+	@echo "make dbt-docs  - generate dbt documentation catalog inside container"
+	@echo "make dashboard - launch local Streamlit dashboard"
 
 init:
 	@test -f .env || cp .env.example .env
-	@echo ".env sẵn sàng"
+	@echo ".env is ready"
 
 up: init
 	docker compose up -d --build
@@ -39,6 +40,9 @@ dbt-run:
 
 dbt-test:
 	docker compose exec airflow-scheduler dbt test --profiles-dir /opt/airflow/dbt --project-dir /opt/airflow/dbt
+
+dbt-docs:
+	docker compose exec airflow-scheduler dbt docs generate --profiles-dir /opt/airflow/dbt --project-dir /opt/airflow/dbt
 
 dashboard:
 	streamlit run dashboard/app.py
