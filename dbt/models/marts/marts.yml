@@ -32,7 +32,7 @@ models:
           - not_null
 
   - name: mart_species_by_h3
-    description: "Geospatial biodiversity richness and observation density aggregated by H3 resolution-5 cells."
+    description: "Geospatial biodiversity richness and threatened species hotspots by H3 resolution-5 cells."
     columns:
       - name: h3_res5
         tests:
@@ -42,5 +42,25 @@ models:
         tests:
           - not_null
       - name: distinct_species_count
+        tests:
+          - not_null
+      - name: threatened_species_count
+        tests:
+          - not_null
+
+  - name: mart_threatened_species
+    description: "Threatened IUCN Red List species (CR, EN, VU) observed in Vietnam."
+    columns:
+      - name: canonical_species
+        tests:
+          - not_null
+          - unique
+      - name: iucn_code
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["CR", "EN", "VU"]
+      - name: observation_count
         tests:
           - not_null

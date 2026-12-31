@@ -32,6 +32,7 @@ jobs:
       - name: Run unit and Spark tests
         run: pytest -q
 
-      - name: Test dbt Gold models (CI seed mode)
+      - name: Test dbt Gold models and docs (CI seed mode)
         run: |
-          dbt build --target ci --profiles-dir dbt --project-dir dbt --vars '{"use_iceberg": false}'
+          dbt build --full-refresh --target ci --profiles-dir dbt --project-dir dbt --vars '{"use_iceberg": false}'
+          dbt docs generate --target ci --profiles-dir dbt --project-dir dbt --vars '{"use_iceberg": false}'

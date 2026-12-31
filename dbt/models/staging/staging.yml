@@ -34,3 +34,14 @@ models:
       - name: reject_reason
         tests:
           - not_null
+
+  - name: stg_silver_iucn
+    description: "Normalized IUCN Red List global assessments keyed by accepted and synonym binomials."
+    columns:
+      - name: lookup_species
+        tests:
+          - not_null
+          - unique
+      - name: iucn_code
+        tests:
+          - not_null

@@ -25,6 +25,8 @@ select
     nullif(trim(family), '') as family,
     nullif(trim(genus), '') as genus,
     nullif(trim(species), '') as species,
+    coalesce(nullif(trim(canonical_species), ''), nullif(trim(species), '')) as canonical_species,
+    coalesce(cast(is_synonym_or_infraspecific as boolean), false) as is_synonym_or_infraspecific,
     nullif(trim(scientificname), '') as scientific_name,
     try_cast(nullif(trim(cast(taxonkey as varchar)), '') as bigint) as taxon_key,
     try_cast(nullif(trim(cast(specieskey as varchar)), '') as bigint) as species_key,

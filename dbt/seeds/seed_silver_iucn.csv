@@ -1,0 +1,3 @@
+lookup_species,accepted_species,taxonomic_status,iucn_taxon_id,iucn_code,iucn_category,is_threatened,_ingested_at
+Nomascus leucogenys,Nomascus leucogenys,accepted,39895,CR,Critically Endangered,true,2026-01-01 12:00:00
+Pycnonotus jocosus,Pycnonotus jocosus,accepted,22712634,LC,Least Concern,false,2026-01-01 12:00:00

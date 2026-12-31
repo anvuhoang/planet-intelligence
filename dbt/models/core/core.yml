@@ -2,13 +2,22 @@ version: 2
 
 models:
   - name: dim_species
-    description: "Taxonomic dimension (species, genus, family, order, class, phylum, kingdom)."
+    description: "Taxonomic dimension enriched with IUCN Red List global conservation categories."
     columns:
       - name: species_dim_key
         tests:
           - not_null
           - unique
       - name: kingdom
+        tests:
+          - not_null
+      - name: iucn_code
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["EX", "EW", "CR", "EN", "VU", "NT", "LC", "DD", "NE"]
+      - name: is_threatened
         tests:
           - not_null
 
