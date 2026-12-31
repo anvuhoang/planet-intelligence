@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: mart_species_by_region_time
+    description: "Species richness and observation counts by province, year, month, kingdom, and family."
+    columns:
+      - name: state_province
+        tests:
+          - not_null
+      - name: observation_count
+        tests:
+          - not_null
+
+  - name: mart_data_quality_by_source
+    description: "Clean vs quarantined record counts and rejection reason breakdown per dataset and institution."
+    columns:
+      - name: dataset_key
+        tests:
+          - not_null
+      - name: total_records
+        tests:
+          - not_null
+
+  - name: mart_taxonomic_summary
+    description: "Taxonomic summary of species, genera, and observations across Vietnam."
+    columns:
+      - name: kingdom
+        tests:
+          - not_null
+      - name: observation_count
+        tests:
+          - not_null

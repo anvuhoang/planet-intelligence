@@ -10,4 +10,7 @@ metastore_db/
 derby.log
 dbt/target/
 dbt/logs/
+dbt/.user.yml
+*.duckdb
+*.duckdb.wal
 .DS_Store

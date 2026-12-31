@@ -1,0 +1,85 @@
+version: 2
+
+models:
+  - name: dim_species
+    description: "Taxonomic dimension (species, genus, family, order, class, phylum, kingdom)."
+    columns:
+      - name: species_dim_key
+        tests:
+          - not_null
+          - unique
+      - name: kingdom
+        tests:
+          - not_null
+
+  - name: dim_location
+    description: "Spatial dimension with province and ~1km grid cell (0.01 deg)."
+    columns:
+      - name: location_dim_key
+        tests:
+          - not_null
+          - unique
+      - name: country_code
+        tests:
+          - not_null
+
+  - name: dim_time
+    description: "Observation date and season dimension."
+    columns:
+      - name: time_dim_key
+        tests:
+          - not_null
+          - unique
+      - name: season
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Winter", "Spring", "Summer", "Autumn", "Unknown"]
+
+  - name: dim_dataset
+    description: "Source dataset, institution, license, and basis of record dimension."
+    columns:
+      - name: dataset_dim_key
+        tests:
+          - not_null
+          - unique
+      - name: dataset_key
+        tests:
+          - not_null
+
+  - name: fact_observation
+    description: "Fact table of clean wildlife occurrence observations."
+    columns:
+      - name: gbif_id
+        tests:
+          - not_null
+          - unique
+      - name: species_dim_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_species')
+                field: species_dim_key
+      - name: location_dim_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_dim_key
+      - name: time_dim_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_time')
+                field: time_dim_key
+      - name: dataset_dim_key
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_dataset')
+                field: dataset_dim_key
