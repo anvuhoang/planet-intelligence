@@ -82,5 +82,5 @@ def test_fetch_and_extract_is_idempotent(tmp_path):
     assert (out / "part-0.parquet").read_bytes() == b"data"
     assert not (out / "k1.zip").exists()
 
-    gd.fetch_and_extract("k1", {}, settings, session)  # lần hai: không tải lại
+    gd.fetch_and_extract("k1", {}, settings, session)  # second call skips download
     assert session.get.call_count == 1
