@@ -9,6 +9,11 @@ import duckdb
 import plotly.express as px
 import streamlit as st
 
+try:
+    import h3 as _h3
+except ImportError:
+    _h3 = None
+
 st.set_page_config(
     page_title="Planet Intelligence — Vietnam Wildlife",
     page_icon="🌿",
@@ -23,6 +28,124 @@ def get_connection(db_path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(db_path, read_only=True)
     con.execute("SET schema = 'gold'")
     return con
+
+
+@st.cache_data
+def build_h3_geojson(cells: tuple[str, ...]) -> dict:
+    features = []
+    for cell in cells:
+        ring = [[lng, lat] for lat, lng in _h3.cell_to_boundary(cell)]
+        ring.append(ring[0])
+        features.append(
+            {
+                "type": "Feature",
+                "id": cell,
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            }
+        )
+    return {"type": "FeatureCollection", "features": features}
+
+
+def render_h3_map(con: duckdb.DuckDBPyConnection) -> None:
+    tables = {
+        r[0]
+        for r in con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'gold'"
+        ).fetchall()
+    }
+    if "mart_species_by_h3" not in tables:
+        st.info("Rebuild `silver_occurrence` and `gold_dbt` to view the H3 hexagonal map.")
+        return
+
+    h3_df = con.execute("""
+        SELECT
+            h3_res5,
+            primary_province,
+            ROUND(avg_latitude, 4) AS lat,
+            ROUND(avg_longitude, 4) AS lon,
+            observation_count,
+            distinct_species_count,
+            distinct_family_count
+        FROM mart_species_by_h3
+        WHERE h3_res5 IS NOT NULL
+        ORDER BY distinct_species_count DESC
+    """).df()
+
+    metric_label = st.radio(
+        "Hexagon metric",
+        options=["Distinct Species Richness", "Observation Count"],
+        horizontal=True,
+    )
+    metric_col = (
+        "distinct_species_count"
+        if metric_label == "Distinct Species Richness"
+        else "observation_count"
+    )
+
+    if _h3 is not None and not h3_df.empty:
+        geojson = build_h3_geojson(tuple(h3_df["h3_res5"].tolist()))
+        choropleth_fn = getattr(px, "choropleth_map", None)
+        common_kwargs = {
+            "geojson": geojson,
+            "locations": "h3_res5",
+            "featureidkey": "id",
+            "color": metric_col,
+            "color_continuous_scale": "Viridis",
+            "hover_name": "primary_province",
+            "hover_data": {
+                "h3_res5": True,
+                "distinct_species_count": True,
+                "distinct_family_count": True,
+                "observation_count": True,
+            },
+            "zoom": 4.8,
+            "center": {"lat": 16.0, "lon": 106.5},
+            "opacity": 0.72,
+            "title": f"H3 Biodiversity Hotspots (Resolution 5, ~253 km²) — {metric_label}",
+        }
+        if choropleth_fn is not None:
+            fig_map = choropleth_fn(h3_df, map_style="open-street-map", **common_kwargs)
+        else:
+            fig_map = px.choropleth_mapbox(
+                h3_df, mapbox_style="open-street-map", **common_kwargs
+            )
+    else:
+        st.caption("Tip: install `h3` (`pip install h3`) to render full hexagonal polygons.")
+        scatter_fn = getattr(px, "scatter_map", None)
+        if scatter_fn is not None:
+            fig_map = scatter_fn(
+                h3_df,
+                lat="lat",
+                lon="lon",
+                size=metric_col,
+                color=metric_col,
+                size_max=22,
+                hover_name="primary_province",
+                zoom=4.8,
+                center={"lat": 16.0, "lon": 106.5},
+                map_style="open-street-map",
+                title=f"H3 Cell Centroids — {metric_label}",
+            )
+        else:
+            fig_map = px.scatter_mapbox(
+                h3_df,
+                lat="lat",
+                lon="lon",
+                size=metric_col,
+                color=metric_col,
+                size_max=22,
+                hover_name="primary_province",
+                zoom=4.8,
+                center={"lat": 16.0, "lon": 106.5},
+                mapbox_style="open-street-map",
+                title=f"H3 Cell Centroids — {metric_label}",
+            )
+
+    fig_map.update_layout(height=640, margin={"r": 0, "t": 40, "l": 0, "b": 0})
+    st.plotly_chart(fig_map, use_container_width=True)
+
+    st.subheader("Top 15 H3 Biodiversity Hotspot Cells")
+    st.dataframe(h3_df.head(15), use_container_width=True, hide_index=True)
 
 
 def main() -> None:
@@ -41,7 +164,6 @@ def main() -> None:
 
     con = get_connection(db_path)
 
-    # Top KPIs
     kpi = con.execute("""
         SELECT
             COUNT(*) AS total_observations,
@@ -66,9 +188,12 @@ def main() -> None:
     c3.metric("Distinct Families", f"{kpi[2]:,}")
     c4.metric("Data Quality Pass Rate", f"{clean_pct:.1f}%")
 
-    tab_trends, tab_map, tab_quality = st.tabs(
-        ["Species & Trends", "Observation Map", "Data Quality"]
+    tab_map, tab_trends, tab_quality = st.tabs(
+        ["H3 Biodiversity Map", "Species & Trends", "Data Quality"]
     )
+
+    with tab_map:
+        render_h3_map(con)
 
     with tab_trends:
         yearly = con.execute("""
@@ -130,70 +255,40 @@ def main() -> None:
         st.subheader("Top 20 Families")
         st.dataframe(taxa, use_container_width=True, hide_index=True)
 
-    with tab_map:
-        grid = con.execute("""
-            SELECT
-                ROUND(l.grid_lat, 1) AS lat,
-                ROUND(l.grid_lon, 1) AS lon,
-                ANY_VALUE(l.state_province) AS state_province,
-                COUNT(*) AS observations
-            FROM fact_observation f
-            JOIN dim_location l ON f.location_dim_key = l.location_dim_key
-            GROUP BY 1, 2
-        """).df()
-        map_fn = getattr(px, "scatter_map", None)
-        if map_fn is not None:
-            fig_map = map_fn(
-                grid,
-                lat="lat",
-                lon="lon",
-                size="observations",
-                color="observations",
-                size_max=22,
-                hover_name="state_province",
-                hover_data={"observations": True, "lat": True, "lon": True},
-                zoom=4.8,
-                center={"lat": 16.0, "lon": 106.5},
-                map_style="open-street-map",
-                title="Observation Density (0.1° Grid)",
-            )
-        else:
-            fig_map = px.scatter_mapbox(
-                grid,
-                lat="lat",
-                lon="lon",
-                size="observations",
-                color="observations",
-                size_max=22,
-                hover_name="state_province",
-                hover_data={"observations": True, "lat": True, "lon": True},
-                zoom=4.8,
-                center={"lat": 16.0, "lon": 106.5},
-                mapbox_style="open-street-map",
-                title="Observation Density (0.1° Grid)",
-            )
-        fig_map.update_layout(height=600, margin={"r": 0, "t": 40, "l": 0, "b": 0})
-        st.plotly_chart(fig_map, use_container_width=True)
-
     with tab_quality:
-        dq_reasons = con.execute("""
-            SELECT
-                'missing_coordinates' AS reason,
-                SUM(missing_coordinates_count) AS rows
-            FROM mart_data_quality_by_source
-            UNION ALL
-            SELECT 'high_uncertainty', SUM(high_uncertainty_count)
-            FROM mart_data_quality_by_source
-            UNION ALL
-            SELECT 'country_mismatch', SUM(country_mismatch_count)
-            FROM mart_data_quality_by_source
-            UNION ALL
-            SELECT 'outside_vietnam_box', SUM(outside_vietnam_box_count)
-            FROM mart_data_quality_by_source
-            UNION ALL
-            SELECT 'invalid_year', SUM(invalid_year_count)
-            FROM mart_data_quality_by_source
-        """).df()
+        dq_cols = {
+            r[0]
+            for r in con.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'gold' AND table_name = 'mart_data_quality_by_source'"
+            ).fetchall()
+        }
+        reason_selects = [
+            "SELECT 'missing_coordinates' AS reason, "
+            "SUM(missing_coordinates_count) AS rows FROM mart_data_quality_by_source",
+            "SELECT 'high_uncertainty', "
+            "SUM(high_uncertainty_count) FROM mart_data_quality_by_source",
+            "SELECT 'country_mismatch', "
+            "SUM(country_mismatch_count) FROM mart_data_quality_by_source",
+            "SELECT 'outside_vietnam_box', "
+            "SUM(outside_vietnam_box_count) FROM mart_data_quality_by_source",
+            "SELECT 'invalid_year', "
+            "SUM(invalid_year_count) FROM mart_data_quality_by_source",
+        ]
+        for extra in (
+            "duplicate_observation",
+            "country_or_grid_centroid",
+            "invalid_coordinate_flag",
+        ):
+            if f"{extra}_count" in dq_cols:
+                reason_selects.append(
+                    f"SELECT '{extra}', SUM({extra}_count) FROM mart_data_quality_by_source"
+                )
+        union_sql = " UNION ALL ".join(reason_selects)
+        dq_reasons = con.execute(
+            f"SELECT reason, rows FROM ({union_sql}) ORDER BY rows DESC"
+        ).df()
+
         fig_dq = px.bar(
             dq_reasons,
             x="reason",
