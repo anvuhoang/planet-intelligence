@@ -2,6 +2,7 @@ name: biodiversity-lakehouse
 
 x-airflow-common: &airflow-common
   build: .
+  image: biodiversity-lakehouse-airflow:local
   env_file: .env
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor

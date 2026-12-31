@@ -12,6 +12,8 @@ USER airflow
 RUN pip install --no-cache-dir "apache-airflow==2.10.5" \
     "pyspark==3.5.3" "pydantic-settings>=2.2" "requests>=2.31" "pytest>=8" "ruff>=0.6" "jupyterlab>=4"
 
+RUN pip install --no-cache-dir "h3>=4.1,<5"
+
 # Cài dbt-duckdb trong venv riêng để tránh xung đột dependency với apache-airflow
 RUN python -m venv /home/airflow/dbt-venv \
     && /home/airflow/dbt-venv/bin/pip install --no-cache-dir "dbt-duckdb>=1.8,<1.10" \
