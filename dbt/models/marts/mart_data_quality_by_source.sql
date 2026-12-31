@@ -15,8 +15,11 @@ quarantine_counts as (
         count(*) filter (where reject_reason like '%missing_coordinates%') as missing_coordinates_count,
         count(*) filter (where reject_reason like '%outside_vietnam_box%') as outside_vietnam_box_count,
         count(*) filter (where reject_reason like '%country_mismatch%') as country_mismatch_count,
+        count(*) filter (where reject_reason like '%invalid_coordinate_flag%') as invalid_coordinate_flag_count,
+        count(*) filter (where reject_reason like '%country_or_grid_centroid%') as country_or_grid_centroid_count,
         count(*) filter (where reject_reason like '%high_uncertainty%') as high_uncertainty_count,
-        count(*) filter (where reject_reason like '%invalid_year%') as invalid_year_count
+        count(*) filter (where reject_reason like '%invalid_year%') as invalid_year_count,
+        count(*) filter (where reject_reason like '%duplicate_observation%') as duplicate_observation_count
     from {{ ref('stg_silver_quarantine') }}
     group by 1, 2
 ),
@@ -30,8 +33,11 @@ combined as (
         coalesce(q.missing_coordinates_count, 0) as missing_coordinates_count,
         coalesce(q.outside_vietnam_box_count, 0) as outside_vietnam_box_count,
         coalesce(q.country_mismatch_count, 0) as country_mismatch_count,
+        coalesce(q.invalid_coordinate_flag_count, 0) as invalid_coordinate_flag_count,
+        coalesce(q.country_or_grid_centroid_count, 0) as country_or_grid_centroid_count,
         coalesce(q.high_uncertainty_count, 0) as high_uncertainty_count,
-        coalesce(q.invalid_year_count, 0) as invalid_year_count
+        coalesce(q.invalid_year_count, 0) as invalid_year_count,
+        coalesce(q.duplicate_observation_count, 0) as duplicate_observation_count
     from clean_counts c
     full outer join quarantine_counts q
         on c.dataset_key = q.dataset_key
@@ -48,6 +54,9 @@ select
     missing_coordinates_count,
     outside_vietnam_box_count,
     country_mismatch_count,
+    invalid_coordinate_flag_count,
+    country_or_grid_centroid_count,
     high_uncertainty_count,
-    invalid_year_count
+    invalid_year_count,
+    duplicate_observation_count
 from combined

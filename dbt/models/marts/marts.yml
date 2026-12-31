@@ -30,3 +30,17 @@ models:
       - name: observation_count
         tests:
           - not_null
+
+  - name: mart_species_by_h3
+    description: "Geospatial biodiversity richness and observation density aggregated by H3 resolution-5 cells."
+    columns:
+      - name: h3_res5
+        tests:
+          - not_null
+          - unique
+      - name: observation_count
+        tests:
+          - not_null
+      - name: distinct_species_count
+        tests:
+          - not_null

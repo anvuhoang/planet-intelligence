@@ -17,6 +17,12 @@ models:
       - name: decimal_longitude
         tests:
           - not_null
+      - name: h3_res5
+        tests:
+          - not_null
+      - name: h3_res7
+        tests:
+          - not_null
 
   - name: stg_silver_quarantine
     description: "Rejected GBIF occurrence records with rejection reasons from Silver quarantine."

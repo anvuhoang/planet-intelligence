@@ -34,6 +34,8 @@ select
     cast(decimallatitude as double) as decimal_latitude,
     cast(decimallongitude as double) as decimal_longitude,
     cast(coordinateuncertaintyinmeters as double) as coordinate_uncertainty_m,
+    cast(h3_res5 as varchar) as h3_res5,
+    cast(h3_res7 as varchar) as h3_res7,
     cast(year as integer) as observed_year,
     cast(month as integer) as observed_month,
     cast(day as integer) as observed_day,

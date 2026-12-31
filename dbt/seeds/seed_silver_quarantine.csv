@@ -1,3 +1,4 @@
 gbifid,datasetkey,institutioncode,basisofrecord,_reject_reason,_download_key,_ingested_at
 2001,ds-1,iNaturalist,HUMAN_OBSERVATION,missing_coordinates,k1,2026-01-01 12:00:00
 2002,ds-2,FFI,PRESERVED_SPECIMEN,"outside_vietnam_box,country_mismatch",k1,2026-01-01 12:00:00
+2003,ds-1,iNaturalist,HUMAN_OBSERVATION,duplicate_observation,k1,2026-01-01 12:00:00

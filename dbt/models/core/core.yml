@@ -13,13 +13,19 @@ models:
           - not_null
 
   - name: dim_location
-    description: "Spatial dimension with province and ~1km grid cell (0.01 deg)."
+    description: "Spatial dimension with province, H3 cells (res 5 & 7), and ~1km grid cell."
     columns:
       - name: location_dim_key
         tests:
           - not_null
           - unique
       - name: country_code
+        tests:
+          - not_null
+      - name: h3_res5
+        tests:
+          - not_null
+      - name: h3_res7
         tests:
           - not_null
 
