@@ -1,7 +1,7 @@
 # System Architecture
 
 This document describes the **running system**. Planned extensions are explicitly labeled.
-Related documents: [vision.md](vision.md) · [roadmap.md](roadmap.md) · [operations.md](operations.md)
+Related documents: [README](../README.md) · [operations.md](operations.md)
 
 ## 1. End-to-End Data Flow
 
