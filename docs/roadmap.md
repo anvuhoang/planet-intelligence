@@ -7,17 +7,17 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 
 | Phase | Nội dung | Trạng thái | Ước tính* |
 |---|---|---|---|
-| 1. Core | Nền tảng và Bronze GBIF | 🔄 còn CI và ingestion dùng chung | 3 tuần |
-| 2. Wildlife | Silver, Gold, IUCN, benchmark | 🔄 Silver đợt 1 xong | 6 tuần |
+| 1. Core | Nền tảng và Bronze GBIF | 🔄 xong CI & pre-commit; còn lịch chạy & metadata | 3 tuần |
+| 2. Wildlife | Silver, Gold, IUCN, benchmark | 🔄 Silver đợt 1 xong; Gold (dbt) & Dashboard đã có code | 6 tuần |
 | 3. Earth | Khí hậu, nối với Wildlife | ⬜ | 4-5 tuần |
 | 4. Hardening | Dashboard, cloud, demo | ⬜ | 3 tuần |
 
 \*Bán thời gian, 10-15 giờ/tuần. Là ước đoán.
 
 ## Thứ tự làm tiếp
-1. CI (GitHub Actions)
-2. Gold bằng dbt
-3. Dashboard nhỏ trên Gold → **mốc đầu tiên đưa vào CV**
+1. ✅ CI (GitHub Actions) & pre-commit
+2. 🔄 Gold bằng dbt (đã xong code + 37 dbt tests trên seed; cần chạy `gold_dbt` trên dữ liệu Silver thật + thêm IUCN)
+3. 🔄 Dashboard nhỏ trên Gold (đã có `dashboard/app.py`; cần mở trên `gold.duckdb` thật + chụp ảnh đưa vào README)
 4. Incremental ingestion
 5. Khí hậu (Phase 3)
 
@@ -48,9 +48,9 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
   `request_download → wait_for_download → fetch → load_bronze`
 - ✅ Chạy thật: **1.490.350 dòng** Việt Nam, file tải 308 MB, GBIF chuẩn bị khoảng 17 phút
 - ✅ Test đơn vị cho phần tải file, cấu hình và DAG
-- ⬜ CI: GitHub Actions chạy ruff và pytest mỗi lần push
+- ✅ CI: GitHub Actions chạy ruff, pytest và dbt build (seed mode) mỗi lần push
 - ⬜ Ingestion dùng chung giao diện cho nhiều nguồn (làm khi thêm nguồn thứ hai)
-- ⬜ `pre-commit` (ruff)
+- ✅ `pre-commit` (ruff)
 - ⬜ Lưu metadata mỗi lần chạy (`run_id`, số dòng vào/ra, thời gian)
 - ⬜ Lịch chạy hàng tháng cho DAG
 
@@ -72,14 +72,15 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 - ⬜ Dùng `eventdate` khi thiếu `year`/`month`/`day`
 
 ### Gold bằng dbt
-- ⬜ Cài dbt (dbt-spark hoặc dbt-duckdb đọc Iceberg), `dbt docs`
-- ⬜ Mô hình: `fact_observation`, `dim_species`, `dim_location`, `dim_time`, `dim_dataset`
-- ⬜ Marts: số loài theo vùng/thời gian, chất lượng theo nguồn
+- ✅ Cài dbt (`dbt-duckdb` đọc Iceberg trên MinIO), DAG `gold_dbt`
+- ✅ Mô hình: `fact_observation`, `dim_species`, `dim_location`, `dim_time`, `dim_dataset`
+- ✅ Marts: số loài theo vùng/thời gian (`mart_species_by_region_time`), chất lượng theo nguồn (`mart_data_quality_by_source`), tổng hợp phân loại (`mart_taxonomic_summary`)
 - ⬜ IUCN Red List (token API), join trạng thái bảo tồn vào `dim_species`
-- ⬜ dbt tests (not_null, unique, relationships, accepted_values)
+- ✅ dbt tests (37 tests: `not_null`, `unique`, `relationships`, `accepted_values`)
+- ⬜ Chạy `gold_dbt` trên 1,14 triệu dòng Silver thật và ghi lại số liệu đo
 
 ### Dashboard nhỏ (ngay sau Gold)
-- ⬜ Đọc mart Gold, hiển thị số loài theo năm, bản đồ điểm quan sát, chất lượng dữ liệu
+- ✅ Đọc mart Gold (`dashboard/app.py` bằng Streamlit + Plotly): hiển thị quan sát theo năm/tỉnh/họ, bản đồ mật độ quan sát, chất lượng dữ liệu
 - ⬜ Ảnh chụp màn hình trong README
 
 ### Incremental ingestion
@@ -126,15 +127,10 @@ Chỉ chuyển phase khi phase trước **chạy được, có test và có tài
 
 Một dòng có thể dính nhiều lý do, nên tổng theo lý do lớn hơn số dòng quarantine.
 
-## Số liệu cần đo để ghi CV
-- Thời gian chạy end-to-end, dung lượng từng tầng
-- Mức giảm thời gian sau tối ưu
-- Số test chất lượng dữ liệu
-- Chi phí cloud mỗi tháng
-
-### Mẫu dòng CV (chỉ dùng phần đã làm thật, điền số đo được)
-> Built a biodiversity lakehouse processing X M GBIF records with PySpark, Iceberg and dbt, orchestrated
-> with Airflow; implemented N data-quality checks and geospatial (H3) analytics.
+## Chỉ số hiệu năng cần đo tiếp
+- Thời gian chạy end-to-end và dung lượng lưu trữ từng tầng
+- Mức giảm thời gian sau khi tối ưu (partitioning, compaction)
+- Chi phí vận hành mỗi tháng khi đưa lên cloud
 
 ## Bài học (nhật ký)
 - **Snapshot GBIF trên AWS không chia theo quốc gia.** Lọc `VN` buộc Spark quét gần cả dataset:
@@ -153,4 +149,4 @@ Một dòng có thể dính nhiều lý do, nên tổng theo lý do lớn hơn s
 | Mở rộng dữ liệu quá sớm | Phát triển trên Việt Nam, chỉ mở rộng khi pipeline đã đúng |
 | Quên chi phí cloud | Local-first, budget alert ngay khi tạo tài khoản |
 | Chỉ có pipeline, không có sản phẩm cuối | Dashboard và demo là bắt buộc |
-| Số liệu không có để ghi CV | Ghi ngay khi đo |
+| Thiếu số liệu đối chiếu khi tối ưu | Ghi lại số đo ngay sau mỗi lần chạy |

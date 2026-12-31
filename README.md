@@ -4,7 +4,7 @@ A data lakehouse for open scientific data. The first domain is **wildlife**: spe
 for Vietnam from [GBIF](https://www.gbif.org), ingested, cleaned and prepared for analysis with
 Airflow, Spark and Apache Iceberg. The next domain is climate.
 
-**Status:** Bronze and Silver are running on real data. Gold (dbt) and the dashboard are next.
+**Status:** Bronze, Silver, and Gold (dbt-duckdb) are implemented, with CI and a Streamlit dashboard.
 
 ## Highlights
 
@@ -22,10 +22,12 @@ flowchart LR
     RAW --> BRONZE[(Bronze<br/>Iceberg)]
     BRONZE --> SILVER[(Silver<br/>Iceberg)]
     BRONZE --> QUAR[(Quarantine<br/>Iceberg)]
-    SILVER -.-> GOLD[(Gold<br/>dbt, planned)]
-    GOLD -.-> DASH[Dashboard<br/>planned]
+    SILVER --> GOLD[(Gold<br/>dbt + DuckDB)]
+    QUAR --> GOLD
+    GOLD --> DASH[Dashboard<br/>Streamlit]
     AIRFLOW{{Apache Airflow}} -.orchestrates.-> BRONZE
     AIRFLOW -.orchestrates.-> SILVER
+    AIRFLOW -.orchestrates.-> GOLD
 ```
 
 | Layer | Table | Content |
@@ -33,6 +35,7 @@ flowchart LR
 | Bronze | `lake.bronze.gbif_occurrence` | Source records (selected columns) plus `_download_key`, `_ingested_at`, `_source`; partitioned by download and country |
 | Silver | `lake.silver.occurrence` | Deduplicated records that pass the quality rules, with `observed_date` |
 | Silver | `lake.silver.occurrence_quarantine` | Rejected records with `_reject_reason` |
+| Gold | `gold.fact_observation`, `dim_*`, `mart_*` | Star schema & marts built with dbt-duckdb from Silver Iceberg tables |
 
 ## Data quality
 
@@ -96,10 +99,12 @@ These are local development credentials. Do not use them on a shared or public h
 1. In Airflow, trigger `bronze_gbif`. GBIF prepares the file before it can be downloaded
    (about 17 minutes in the measured run).
 2. When it succeeds, trigger `silver_occurrence`.
+3. When Silver succeeds, trigger `gold_dbt` to build the DuckDB Gold star schema and run dbt tests.
 
 ```text
 bronze_gbif:        request_download → wait_for_download → fetch → load_bronze
 silver_occurrence:  build_silver
+gold_dbt:           dbt_run → dbt_test
 ```
 
 The first Spark run also downloads the Iceberg and S3 libraries.
@@ -173,9 +178,9 @@ docs/                          Vision, roadmap, architecture, operations (in Vie
 
 - [x] Bronze ingestion from GBIF
 - [x] Silver cleaning with quarantine
-- [ ] CI with GitHub Actions
-- [ ] Gold marts with dbt
-- [ ] Dashboard
+- [x] CI with GitHub Actions
+- [x] Gold marts with dbt (dbt-duckdb)
+- [x] Dashboard (Streamlit + Plotly)
 - [ ] Incremental ingestion
 - [ ] Climate data and species seasonality analysis
 

@@ -124,7 +124,7 @@ Kết quả đo trên dữ liệu hiện tại nằm ở [roadmap.md](roadmap.md
 |---|---|---|
 | Download API thay vì snapshot AWS | Snapshot không chia theo quốc gia, phải quét gần hết | Phải chờ GBIF chuẩn bị file (khoảng 17 phút) |
 | Iceberg với Hadoop catalog | Không cần dịch vụ catalog khi chạy local | Không phù hợp nhiều tiến trình ghi đồng thời |
-| Airflow + LocalExecutor | Phổ biến trong công việc Data Engineer, đủ cho một máy | Không phân tán |
+| Airflow + LocalExecutor | Quản lý DAG, retry và sensor rõ ràng, đủ gọn cho một máy | Không phân tán |
 | Spark local trong task | Đơn giản, đủ cho 1,5 triệu dòng | Phải tách cluster khi mở rộng |
 | Quarantine thay vì xóa | Kiểm tra lại được, đo được chất lượng | Tốn thêm dung lượng |
 | Khung tọa độ kết hợp cờ GBIF | Mỗi cách bắt được lỗi cách kia sót | Khung còn thô, chưa dùng biên giới thật |
