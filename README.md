@@ -58,6 +58,36 @@ flowchart LR
 
 See [docs/architecture.md](docs/architecture.md) for pipelines, quality rules and design decisions.
 
+## Results
+
+Measured on the Vietnam GBIF export (`1,490,350` records) and the global IUCN Red List archive
+(`310,544` raw rows → `293,258` accepted + synonym lookups):
+
+| Stage | Outcome | Runtime |
+|---|---|---:|
+| `iucn_redlist` | `310,544` Bronze rows, `293,258` Silver lookup rows | 22.8 s |
+| `silver_occurrence` | `1,090,156` clean rows (73.1%), `400,194` quarantined (26.9%), `1,916` H3 res-5 cells | 139.8 s |
+| `gold_dbt` (`dbt run`) | 13 models (`3` staging views, `10` Gold tables) | 4.4 s |
+| `gold_dbt` (`dbt test`) | `57` data tests passed (`0` errors) | 5.4 s |
+
+| Gold Metric | Value |
+|---|---|
+| Clean observations | `1,090,156` |
+| Distinct canonical species / families | `26,034` / `3,725` |
+| IUCN threatened species observed in Vietnam | `910` (`148` CR, `358` EN, `404` VU across `13,549` observations) |
+
+| Quarantine Reason | Rows |
+|---|---:|
+| `missing_coordinates` | 310,137 |
+| `duplicate_observation` | 51,151 |
+| `high_uncertainty` | 27,517 |
+| `country_mismatch` | 8,142 |
+| `outside_vietnam_border` | 4,740 |
+| `invalid_coordinate_flag` | 4,550 |
+| `outside_vietnam_box` | 3,632 |
+| `country_or_grid_centroid` | 3,138 |
+| `invalid_year` | 3 |
+
 ## Data quality rules
 
 Rows failing any rule go to `silver.occurrence_quarantine`. A row can carry several reasons.
