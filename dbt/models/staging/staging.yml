@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: stg_silver_occurrence
+    description: "Cleaned GBIF occurrence records read from Silver Iceberg table."
+    columns:
+      - name: gbif_id
+        tests:
+          - not_null
+          - unique
+      - name: country_code
+        tests:
+          - not_null
+      - name: decimal_latitude
+        tests:
+          - not_null
+      - name: decimal_longitude
+        tests:
+          - not_null
+
+  - name: stg_silver_quarantine
+    description: "Rejected GBIF occurrence records with rejection reasons from Silver quarantine."
+    columns:
+      - name: gbif_id
+        tests:
+          - not_null
+          - unique
+      - name: reject_reason
+        tests:
+          - not_null

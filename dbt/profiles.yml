@@ -1,0 +1,21 @@
+biodiversity_lakehouse:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('GOLD_DB_PATH', '/opt/airflow/data/gold.duckdb') }}"
+      threads: 4
+      extensions:
+        - httpfs
+        - iceberg
+      settings:
+        s3_endpoint: "{{ env_var('S3_ENDPOINT_HOST', 'minio:9000') }}"
+        s3_access_key_id: "{{ env_var('MINIO_ROOT_USER', 'minioadmin') }}"
+        s3_secret_access_key: "{{ env_var('MINIO_ROOT_PASSWORD', 'minioadmin') }}"
+        s3_use_ssl: false
+        s3_url_style: path
+
+    ci:
+      type: duckdb
+      path: "/tmp/ci_gold.duckdb"
+      threads: 2
