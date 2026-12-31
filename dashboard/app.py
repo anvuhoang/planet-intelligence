@@ -20,7 +20,9 @@ DEFAULT_DB = os.environ.get("GOLD_DB_PATH", "data/gold.duckdb")
 
 @st.cache_resource
 def get_connection(db_path: str) -> duckdb.DuckDBPyConnection:
-    return duckdb.connect(db_path, read_only=True)
+    con = duckdb.connect(db_path, read_only=True)
+    con.execute("SET schema = 'gold'")
+    return con
 
 
 def main() -> None:
@@ -45,15 +47,15 @@ def main() -> None:
             COUNT(*) AS total_observations,
             COUNT(DISTINCT s.species) AS distinct_species,
             COUNT(DISTINCT s.family) AS distinct_families
-        FROM gold.fact_observation f
-        JOIN gold.dim_species s ON f.species_dim_key = s.species_dim_key
+        FROM fact_observation f
+        JOIN dim_species s ON f.species_dim_key = s.species_dim_key
     """).fetchone()
 
     dq_summary = con.execute("""
         SELECT
             COALESCE(SUM(clean_records), 0) AS clean_total,
             COALESCE(SUM(total_records), 0) AS all_total
-        FROM gold.mart_data_quality_by_source
+        FROM mart_data_quality_by_source
     """).fetchone()
 
     clean_pct = (100.0 * dq_summary[0] / dq_summary[1]) if dq_summary[1] else 0.0
@@ -74,7 +76,7 @@ def main() -> None:
                 observed_year AS year,
                 SUM(observation_count) AS observations,
                 SUM(distinct_species_count) AS species_records
-            FROM gold.mart_species_by_region_time
+            FROM mart_species_by_region_time
             WHERE observed_year IS NOT NULL AND observed_year >= 1990
             GROUP BY 1
             ORDER BY 1
@@ -97,7 +99,7 @@ def main() -> None:
                     state_province AS province,
                     SUM(observation_count) AS observations,
                     SUM(distinct_species_count) AS species_records
-                FROM gold.mart_species_by_region_time
+                FROM mart_species_by_region_time
                 WHERE state_province != 'Unknown'
                 GROUP BY 1
                 ORDER BY observations DESC
@@ -120,7 +122,7 @@ def main() -> None:
                 family,
                 SUM(observation_count) AS observations,
                 SUM(distinct_species_count) AS distinct_species
-            FROM gold.mart_taxonomic_summary
+            FROM mart_taxonomic_summary
             GROUP BY 1, 2
             ORDER BY observations DESC
             LIMIT 20
@@ -131,26 +133,45 @@ def main() -> None:
     with tab_map:
         grid = con.execute("""
             SELECT
-                l.grid_lat AS lat,
-                l.grid_lon AS lon,
-                l.state_province,
+                ROUND(l.grid_lat, 1) AS lat,
+                ROUND(l.grid_lon, 1) AS lon,
+                ANY_VALUE(l.state_province) AS state_province,
                 COUNT(*) AS observations
-            FROM gold.fact_observation f
-            JOIN gold.dim_location l ON f.location_dim_key = l.location_dim_key
-            GROUP BY 1, 2, 3
+            FROM fact_observation f
+            JOIN dim_location l ON f.location_dim_key = l.location_dim_key
+            GROUP BY 1, 2
         """).df()
-        fig_map = px.scatter_mapbox(
-            grid,
-            lat="lat",
-            lon="lon",
-            size="observations",
-            hover_name="state_province",
-            hover_data={"observations": True, "lat": False, "lon": False},
-            zoom=4.5,
-            center={"lat": 16.0, "lon": 106.5},
-            mapbox_style="open-street-map",
-            title="Observation Density (0.01° Grid)",
-        )
+        map_fn = getattr(px, "scatter_map", None)
+        if map_fn is not None:
+            fig_map = map_fn(
+                grid,
+                lat="lat",
+                lon="lon",
+                size="observations",
+                color="observations",
+                size_max=22,
+                hover_name="state_province",
+                hover_data={"observations": True, "lat": True, "lon": True},
+                zoom=4.8,
+                center={"lat": 16.0, "lon": 106.5},
+                map_style="open-street-map",
+                title="Observation Density (0.1° Grid)",
+            )
+        else:
+            fig_map = px.scatter_mapbox(
+                grid,
+                lat="lat",
+                lon="lon",
+                size="observations",
+                color="observations",
+                size_max=22,
+                hover_name="state_province",
+                hover_data={"observations": True, "lat": True, "lon": True},
+                zoom=4.8,
+                center={"lat": 16.0, "lon": 106.5},
+                mapbox_style="open-street-map",
+                title="Observation Density (0.1° Grid)",
+            )
         fig_map.update_layout(height=600, margin={"r": 0, "t": 40, "l": 0, "b": 0})
         st.plotly_chart(fig_map, use_container_width=True)
 
@@ -159,19 +180,19 @@ def main() -> None:
             SELECT
                 'missing_coordinates' AS reason,
                 SUM(missing_coordinates_count) AS rows
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
             UNION ALL
             SELECT 'high_uncertainty', SUM(high_uncertainty_count)
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
             UNION ALL
             SELECT 'country_mismatch', SUM(country_mismatch_count)
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
             UNION ALL
             SELECT 'outside_vietnam_box', SUM(outside_vietnam_box_count)
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
             UNION ALL
             SELECT 'invalid_year', SUM(invalid_year_count)
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
         """).df()
         fig_dq = px.bar(
             dq_reasons,
@@ -190,7 +211,7 @@ def main() -> None:
                 clean_records,
                 quarantined_records,
                 clean_rate_pct
-            FROM gold.mart_data_quality_by_source
+            FROM mart_data_quality_by_source
             ORDER BY total_records DESC
             LIMIT 25
         """).df()
