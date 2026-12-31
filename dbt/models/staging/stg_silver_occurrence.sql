@@ -2,10 +2,14 @@
 
 with source_data as (
     {% if var('use_iceberg', true) %}
-    select *
+    select
+        *,
+        array_to_string(recordedby, ', ') as _recorded_by_text
     from iceberg_scan('s3://{{ bucket }}/silver/occurrence', allow_moved_paths => true)
     {% else %}
-    select *
+    select
+        *,
+        cast(recordedby as varchar) as _recorded_by_text
     from {{ ref('seed_silver_occurrence') }}
     {% endif %}
 )
@@ -22,8 +26,8 @@ select
     nullif(trim(genus), '') as genus,
     nullif(trim(species), '') as species,
     nullif(trim(scientificname), '') as scientific_name,
-    cast(taxonkey as bigint) as taxon_key,
-    cast(specieskey as bigint) as species_key,
+    try_cast(nullif(trim(cast(taxonkey as varchar)), '') as bigint) as taxon_key,
+    try_cast(nullif(trim(cast(specieskey as varchar)), '') as bigint) as species_key,
     nullif(trim(taxonrank), '') as taxon_rank,
     upper(trim(countrycode)) as country_code,
     coalesce(nullif(trim(stateprovince), ''), 'Unknown') as state_province,
@@ -38,7 +42,7 @@ select
     coalesce(cast(individualcount as integer), 1) as individual_count,
     coalesce(nullif(trim(license), ''), 'UNKNOWN') as license,
     coalesce(nullif(trim(institutioncode), ''), 'UNKNOWN') as institution_code,
-    nullif(trim(recordedby), '') as recorded_by,
+    nullif(trim(_recorded_by_text), '') as recorded_by,
     cast(_download_key as varchar) as download_key,
     cast(_ingested_at as timestamp) as ingested_at
 from source_data

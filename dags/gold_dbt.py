@@ -29,7 +29,12 @@ def _dbt_env() -> dict[str, str]:
 
 def _run_dbt(*args: str) -> None:
     cmd = ["dbt", *args, "--profiles-dir", DBT_DIR, "--project-dir", DBT_DIR]
-    subprocess.run(cmd, check=True, env=_dbt_env())
+    result = subprocess.run(cmd, env=_dbt_env(), capture_output=True, text=True)
+    if result.stdout:
+        print(result.stdout)
+    if result.stderr:
+        print(result.stderr)
+    result.check_returncode()
 
 
 @dag(
