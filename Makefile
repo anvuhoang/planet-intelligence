@@ -32,7 +32,7 @@ test:
 	docker compose exec airflow-scheduler pytest -q
 
 lint:
-	docker compose exec airflow-scheduler ruff check src tests dags
+	docker compose exec airflow-scheduler ruff check src tests dags dashboard
 
 dbt-run:
 	docker compose exec airflow-scheduler dbt run --profiles-dir /opt/airflow/dbt --project-dir /opt/airflow/dbt

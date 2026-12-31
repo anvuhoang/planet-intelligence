@@ -79,7 +79,8 @@ def wait_until_ready(
         if status in FAILED_STATES:
             raise DownloadFailed(f"Download {key} kết thúc với trạng thái {status}")
         if time.monotonic() > deadline:
-            raise DownloadFailed(f"Download {key} chưa xong sau {settings.gbif_timeout_minutes} phút")
+            msg = f"Download {key} chưa xong sau {settings.gbif_timeout_minutes} phút"
+            raise DownloadFailed(msg)
         sleep(settings.gbif_poll_seconds)
 
 

@@ -25,7 +25,9 @@ def get_connection(db_path: str) -> duckdb.DuckDBPyConnection:
 
 def main() -> None:
     st.title("Vietnam Wildlife — Biodiversity Lakehouse")
-    st.caption("Gold layer analytics built from GBIF occurrence records (Bronze -> Silver -> dbt Gold)")
+    st.caption(
+        "Gold layer analytics built from GBIF occurrence records (Bronze -> Silver -> dbt Gold)"
+    )
 
     db_path = st.sidebar.text_input("Gold DuckDB path", value=DEFAULT_DB)
     if not Path(db_path).exists():
@@ -154,15 +156,22 @@ def main() -> None:
 
     with tab_quality:
         dq_reasons = con.execute("""
-            SELECT 'missing_coordinates' AS reason, SUM(missing_coordinates_count) AS rows FROM gold.mart_data_quality_by_source
+            SELECT
+                'missing_coordinates' AS reason,
+                SUM(missing_coordinates_count) AS rows
+            FROM gold.mart_data_quality_by_source
             UNION ALL
-            SELECT 'high_uncertainty', SUM(high_uncertainty_count) FROM gold.mart_data_quality_by_source
+            SELECT 'high_uncertainty', SUM(high_uncertainty_count)
+            FROM gold.mart_data_quality_by_source
             UNION ALL
-            SELECT 'country_mismatch', SUM(country_mismatch_count) FROM gold.mart_data_quality_by_source
+            SELECT 'country_mismatch', SUM(country_mismatch_count)
+            FROM gold.mart_data_quality_by_source
             UNION ALL
-            SELECT 'outside_vietnam_box', SUM(outside_vietnam_box_count) FROM gold.mart_data_quality_by_source
+            SELECT 'outside_vietnam_box', SUM(outside_vietnam_box_count)
+            FROM gold.mart_data_quality_by_source
             UNION ALL
-            SELECT 'invalid_year', SUM(invalid_year_count) FROM gold.mart_data_quality_by_source
+            SELECT 'invalid_year', SUM(invalid_year_count)
+            FROM gold.mart_data_quality_by_source
         """).df()
         fig_dq = px.bar(
             dq_reasons,

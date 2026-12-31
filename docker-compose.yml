@@ -14,6 +14,8 @@ x-airflow-common: &airflow-common
     - ./src:/opt/airflow/src
     - ./tests:/opt/airflow/tests
     - ./dbt:/opt/airflow/dbt
+    - ./dashboard:/opt/airflow/dashboard
+    - ./pyproject.toml:/opt/airflow/pyproject.toml:ro
     - airflow-logs:/opt/airflow/logs
     - spark-ivy:/home/airflow/.ivy2   # cache JAR của Spark (~320 MB), tránh tải lại
     - gbif-data:/opt/airflow/data     # file GBIF đã tải về, tránh tải lại
