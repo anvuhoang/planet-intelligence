@@ -1,69 +1,72 @@
-# Planet Intelligence: tầm nhìn và phạm vi
+# Planet Intelligence: Vision and Scope
 
-Planet Intelligence là một lakehouse dùng chung cho dữ liệu khoa học. Giai đoạn đầu chứng minh nền tảng
-bằng hai domain: **Wildlife** (đa dạng sinh học) và **Earth** (khí hậu), rồi trả lời một câu hỏi nối cả
-hai: *khí hậu liên quan thế nào đến mùa quan sát của các loài?*
+Planet Intelligence is a shared data lakehouse for open scientific datasets. The initial platform
+validates the architecture across two domains—**Wildlife** (species occurrences and conservation
+status) and **Earth** (climate)—to answer a cross-domain question: *how does climate seasonality
+relate to observed species activity across space and time?*
 
-## Vấn đề
+## Problem Statement
 
-Dữ liệu khoa học mở nằm rải rác ở nhiều tổ chức, khác định dạng, quy mô và chất lượng. Muốn phân tích
-chung phải thu thập, làm sạch và chuẩn hóa lặp đi lặp lại. Dự án xây một pipeline dùng lại được: nguồn
-mới chỉ cần thêm phần ingestion và quy tắc làm sạch, còn hạ tầng giữ nguyên.
+Open scientific datasets are distributed across separate institutions with incompatible schemas,
+spatial resolutions, and quality standards. Combining them typically requires ad-hoc scripts that
+cannot be reused. This project builds a modular medallion lakehouse where adding a new data source
+requires only an ingestion adapter and domain quality rules on top of shared storage, table format,
+and orchestration.
 
-## Câu hỏi nghiệp vụ
-1. Số loài quan sát theo vùng và thời gian ở Việt Nam?
-2. Loài nguy cấp (IUCN) tập trung ở đâu?
-3. Khí hậu liên quan thế nào đến mùa quan sát của các loài?
-4. Chất lượng dữ liệu theo nguồn đóng góp ra sao?
+## Core Analytical Questions
 
-## Phạm vi
+1. How do observed species counts vary across regions and seasons in Vietnam?
+2. Where are IUCN Red List threatened species (`CR`, `EN`, `VU`) concentrated spatially?
+3. How do temperature and precipitation patterns relate to species observation seasonality?
+4. How does data completeness and coordinate accuracy vary across contributing institutions?
 
-| Mức | Nội dung |
+## Scope
+
+| Tier | Scope |
 |---|---|
-| **Cam kết** | Nền tảng lõi + Wildlife + Earth (khí hậu) |
-| **Làm nếu còn sức** | Ocean (OBIS): cùng chuẩn Darwin Core với GBIF nên tái dùng được phần làm sạch |
-| **Hướng phát triển** | Astronomy: quy mô và định dạng khác hẳn, tách thành dự án riêng |
+| **Committed** | Core lakehouse platform + Wildlife (GBIF, IUCN Red List) + Earth (climate) |
+| **Stretch** | Ocean (OBIS): shares the Darwin Core standard with GBIF and reuses cleaning rules |
+| **Future** | Astronomy: distinct scale and array formats, better suited to a dedicated repository |
 
-**Không làm trong giai đoạn này:** streaming (Kafka), Airbyte, Trino, catalog riêng. Chỉ thêm công nghệ
-khi có bài toán cụ thể cần đến.
+**Out of scope for initial phases:** streaming (Kafka), Airbyte, Trino, or external catalog servers.
+Infrastructure components are added only when a concrete workload requires them.
 
-## Kiến trúc khái niệm
+## Conceptual Architecture
 
+```text
+Sources (GBIF, IUCN, Climate) -> Bronze -> Silver (+ Quarantine) -> Gold (dbt) -> Dashboard
+                       Airflow · PySpark · Apache Iceberg · MinIO · H3 · DuckDB
 ```
-Nguồn (GBIF, IUCN, khí hậu) → Bronze → Silver → Gold (dbt) → Serving → Dashboard
-                  Airflow · Spark · Iceberg · MinIO · kiểm tra chất lượng · H3
-```
 
-Kiến trúc đang chạy được mô tả ở [architecture.md](architecture.md).
+See [architecture.md](architecture.md) for the running implementation details.
 
-## Các phase
+## Delivery Phases
 
-Chỉ chuyển phase khi phase trước **chạy được, có test và có tài liệu**.
+A phase is complete only when its pipeline **runs on real data, passes automated tests, and is documented**.
 
-| Phase | Nội dung | Xong khi | Ước tính* |
-|---|---|---|---|
-| 1. Core | Bronze GBIF (VN), CI, ingestion dùng chung | DAG chạy xanh, Bronze truy vấn được, CI xanh | 3 tuần |
-| 2. Wildlife | Silver, Gold bằng dbt, dashboard nhỏ, incremental, IUCN, benchmark | Có bảng chất lượng, dbt tests pass, có số benchmark | 6 tuần |
-| 3. Earth | Khí hậu theo ô H3 và tháng, nối với Wildlife | Trả lời được câu hỏi nối hai domain | 4-5 tuần |
-| 4. Hardening | Giám sát, Terraform + cloud, video demo | Có link demo | 3 tuần |
+| Phase | Deliverables | Completion Criteria |
+|---|---|---|
+| 1. Core | Bronze GBIF (Vietnam), CI, shared ingestion protocol | Green DAGs, queryable Bronze Iceberg table, green CI |
+| 2. Wildlife | Silver cleaning + H3 + border/taxonomy rules, IUCN Red List, dbt Gold + docs, dashboard, incremental | Quarantine audit table, dbt tests & docs passing, live dashboard, benchmarks |
+| 3. Earth | Climate Bronze/Silver indexed by H3 and month, joined with Wildlife | Cross-domain seasonality mart and analysis |
+| 4. Hardening | PostGIS serving, monitoring, Terraform + cloud object storage, live demo | Cloud deployment with cost guardrails and public demo |
 
-\*Bán thời gian, 10-15 giờ/tuần. Là ước đoán, chưa được kiểm chứng.
+Progress tracking: [roadmap.md](roadmap.md).
 
-Tiến độ: [roadmap.md](roadmap.md).
+## Engineering Principles
 
-## Nguyên tắc
-- Lọc dữ liệu **ở phía nguồn**, không quét cả kho.
-- **Local-first** bằng Docker; đưa lên cloud ở Phase 4.
-- Phát triển trên dữ liệu Việt Nam trước, mở rộng khi pipeline đã đúng.
-- Không xóa dữ liệu lỗi; đưa vào quarantine kèm lý do.
-- Ghi số liệu đo được ngay khi đo. Chỉ công bố những gì đã làm thật.
+- **Filter at the source** rather than scanning global snapshots for a single country.
+- **Local-first** with Docker Compose; move to cloud infrastructure in Phase 4.
+- **Validate on Vietnam first**, then scale geographically once rules and schemas stabilize.
+- **No silent data loss:** route every rejected or duplicate record to a quarantine table with explicit reason codes.
+- **Record measured numbers** immediately after each run and publish only verified results.
 
-## Rủi ro
+## Risks and Mitigations
 
-| Rủi ro | Cách giảm |
+| Risk | Mitigation |
 |---|---|
-| Chưa chọn nguồn khí hậu (ERA5, NOAA, WorldClim khác nhau về cách truy cập và độ phân giải) | Thử thực tế ở đầu Phase 3 |
-| Phạm vi phình ra | Ocean và Astronomy không thuộc cam kết |
-| Tương quan bị hiểu là nhân quả | Ghi rõ giới hạn; kiểm soát độ phủ dữ liệu và sai lệch quan sát |
-| Dữ liệu quan sát không đồng đều (nơi đông người ghi nhiều hơn) | Nêu rõ khi phân tích, không coi số bản ghi là số cá thể |
-| Máy cá nhân hạn chế đĩa và RAM | Chỉ bật dịch vụ cần dùng, dọn cache Docker định kỳ |
+| Climate source trade-offs (ERA5, NOAA, WorldClim differ in access and resolution) | Prototype and benchmark access patterns at the start of Phase 3 |
+| Scope creep | Keep Ocean and Astronomy strictly outside committed deliverables |
+| Confusing correlation with causation | Document sampling bias and observer effort alongside ecological patterns |
+| Spatial sampling bias (higher density near cities and accessible parks) | Normalize by effort where possible; never equate raw observation count with true abundance |
+| Local disk and RAM constraints | Run only active services, bound Spark heap/cores, and prune Docker build cache regularly |

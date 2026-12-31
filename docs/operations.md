@@ -1,71 +1,85 @@
-# Vận hành và xử lý sự cố
+# Operations and Troubleshooting
 
-Cách cài đặt lần đầu nằm ở [README](../README.md).
+Initial setup instructions live in [README.md](../README.md).
 
-## Lệnh thường dùng
+## Common Commands
 
 ```powershell
-docker compose up -d                 # bật (thêm --build khi sửa Dockerfile)
-docker compose ps                    # trạng thái
+docker compose up -d                 # start services (add --build after Dockerfile changes)
+docker compose ps                    # inspect container health and port mappings
 docker compose logs -f airflow-scheduler
-docker compose down                  # tắt, giữ dữ liệu
-docker compose down -v               # tắt và XÓA toàn bộ dữ liệu
+docker compose down                  # stop containers while preserving data volumes
+docker compose down -v               # stop containers and DELETE all data volumes
 ```
 
-Ít RAM thì chỉ bật phần cần: `docker compose up -d airflow-webserver airflow-scheduler`.
+On machines with tight RAM, run only the core pipeline services:
 
-## Kiểm tra
+```powershell
+docker compose stop jupyter
+```
+
+## Verification and Quality Checks
 
 ```powershell
 docker compose exec airflow-scheduler pytest -q
-docker compose exec airflow-scheduler ruff check src tests dags --ignore EXE002
+docker compose exec airflow-scheduler ruff check src tests dags dashboard --ignore EXE002
+docker compose exec airflow-scheduler dbt build --target ci --profiles-dir /opt/airflow/dbt --project-dir /opt/airflow/dbt --vars '{"use_iceberg": false}'
 ```
 
-## Xem file trong MinIO
+## Inspecting Iceberg Files in MinIO
 
-MinIO bản này không có giao diện web:
+The pinned MinIO image exposes the S3 API without a web console. Use `mc` inside the container:
 
 ```powershell
-docker compose exec minio sh -c "mc alias set l http://localhost:9000 minioadmin minioadmin; mc ls --recursive l/warehouse"
+docker compose exec minio sh -c "mc alias set local http://localhost:9000 minioadmin minioadmin; mc ls --recursive local/warehouse"
 ```
 
-## Chạy lại một bước bị lỗi
+## Rerunning Failed Tasks
 
-Trong Airflow: chọn DAG → **Grid** → bấm ô của task → **Clear task**. Task `load_bronze` chạy lại không
-cần tải lại file.
+In the Airflow UI: open the DAG -> **Grid** -> click the task square -> **Clear task**.
+`load_bronze` and `fetch_archive` are idempotent and reuse extracted local files when `_SUCCESS`
+is present.
 
-Muốn dùng lại file GBIF đã chuẩn bị: đặt `GBIF_DOWNLOAD_KEY` trong `.env`, rồi chạy
-`docker compose up -d` để container nhận biến mới.
+To reuse an existing GBIF server-side export across environments, set `GBIF_DOWNLOAD_KEY` in `.env`
+and run `docker compose up -d` to reload environment variables.
 
-## Sự cố đã gặp
+## Exporting Gold Database for Local Dashboard
 
-| Triệu chứng | Nguyên nhân | Cách xử lý |
+```powershell
+mkdir data -Force
+docker compose cp airflow-scheduler:/opt/airflow/data/gold.duckdb ./data/gold.duckdb
+streamlit run dashboard/app.py
+```
+
+## Known Issues and Resolutions
+
+| Symptom | Root Cause | Resolution |
 |---|---|---|
-| Không kết nối được Docker API | Docker Desktop chưa chạy | Mở Docker Desktop, chờ sẵn sàng |
-| `port is already allocated` | Cổng đang bị dùng | Đổi `AIRFLOW_PORT` trong `.env` |
-| `UNABLE_TO_INFER_SCHEMA` / `CANNOT_READ_FILE_FOOTER` | File Parquet rỗng từ GBIF | Đã lọc trong `list_parquet_files` |
-| `SparkUpgradeException: READ_ANCIENT_DATETIME` | Có ngày trước 1582 | Đã đặt `datetimeRebaseModeInRead=CORRECTED` |
-| `OutOfMemoryError` | Heap nhỏ, nhiều luồng | `SPARK_DRIVER_MEMORY=4g`, `SPARK_CORES=4` |
-| `pull access denied` cho MinIO | Image chính thức không còn công khai | Dùng `bitnamilegacy/minio` (đã cấu hình) |
-| Docker trả lỗi 500, task chạy rất chậm | Máy cạn RAM hoặc đầy đĩa | Giải phóng tài nguyên, khởi động lại Docker |
+| Cannot connect to Docker daemon | Docker Desktop is stopped | Start Docker Desktop and wait until healthy |
+| `port is already allocated` | Host port conflict | Change `AIRFLOW_PORT` in `.env` (e.g. `8089`) |
+| `UNABLE_TO_INFER_SCHEMA` / `CANNOT_READ_FILE_FOOTER` | 0-byte Parquet shards in GBIF archives | Filtered out automatically in `list_parquet_files` |
+| `SparkUpgradeException: READ_ANCIENT_DATETIME` | Specimen dates prior to 1582 | Configured `datetimeRebaseModeInRead=CORRECTED` |
+| `OutOfMemoryError` or WSL2 swap thrashing | Oversized Spark thread count or Arrow batches | Bound `SPARK_DRIVER_MEMORY`, `SPARK_CORES`, and `maxRecordsPerBatch=10000` |
+| `pull access denied` for official MinIO image | Upstream image removed from public Docker Hub | Pinned `bitnamilegacy/minio:2025.7.23` |
+| Docker API returns HTTP 500 or tasks stall | Host RAM exhaustion or bloated Docker virtual disk | Stop unused containers and prune Docker build cache |
 
-## Giải phóng dung lượng Docker (Windows)
+## Reclaiming Docker Disk Space on Windows (WSL2)
 
 ```powershell
-docker system df          # xem phần nào chiếm chỗ
-docker builder prune      # cache build
-docker image prune        # image không tên
+docker system df          # inspect space usage by images, cache, and volumes
+docker builder prune -f   # remove build cache
+docker image prune -f     # remove dangling images
 ```
 
-Lệnh trên không đụng volume. Đừng thêm `--volumes` nếu muốn giữ dữ liệu.
+The commands above never touch named volumes. Avoid `--volumes` unless you intend to wipe the lakehouse.
 
-File đĩa ảo không tự nhỏ lại. Để trả chỗ cho Windows:
+WSL2 virtual disks (`docker_data.vhdx`) do not shrink automatically. To return free blocks to Windows:
 
-1. Khi Docker đang chạy: `wsl -d docker-desktop -e sh -c "fstrim -av"`
-2. Thoát Docker Desktop, chạy `wsl --shutdown`.
-3. Trong PowerShell quyền Administrator, chạy `diskpart`:
+1. While Docker Desktop is running: `wsl -d docker-desktop -e sh -c "fstrim -av"`
+2. Quit Docker Desktop and run `wsl --shutdown`.
+3. Open PowerShell as Administrator and compact the virtual disk via `diskpart`:
 
-```
+```text
 select vdisk file="%LOCALAPPDATA%\Docker\wsl\disk\docker_data.vhdx"
 attach vdisk readonly
 compact vdisk
@@ -73,4 +87,4 @@ detach vdisk
 exit
 ```
 
-Nếu `diskpart` không nhận biến `%LOCALAPPDATA%`, thay bằng đường dẫn đầy đủ.
+If `diskpart` does not expand `%LOCALAPPDATA%`, substitute the full path explicitly.
