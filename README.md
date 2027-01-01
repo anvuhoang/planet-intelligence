@@ -155,6 +155,7 @@ Trigger the DAGs in Airflow in this order:
 | `iucn_redlist` | `fetch_archive` → `load_tables` |
 | `silver_occurrence` | `build_silver` |
 | `gold_dbt` | `dbt_run` → `dbt_test` → `dbt_docs` |
+| `maintenance_iceberg` | `run_maintenance` (compaction, sorting, manifest rewrite, snapshot expiry) |
 
 GBIF prepares the archive before it can be downloaded (about 17 minutes in the measured run).
 The first Spark run also downloads the Iceberg and S3 libraries.
@@ -223,6 +224,7 @@ docs/                              Architecture and operations guides
 
 - [Architecture](docs/architecture.md): pipelines, data model, quality rules, design decisions
 - [Operations](docs/operations.md): commands, reruns and troubleshooting
+- [Benchmarks](docs/benchmarks.md): Iceberg compaction, incremental delta, and query latency measurements
 
 ## Engineering notes
 
@@ -244,7 +246,7 @@ docs/                              Architecture and operations guides
 - [x] Dashboard with H3 map and threatened species view
 - [x] CI with GitHub Actions
 - [x] Incremental ingestion with Iceberg `MERGE INTO`, schema evolution, and run audit logging
-- [ ] Iceberg storage & compaction benchmarks
+- [x] Iceberg storage & compaction benchmarks ([docs/benchmarks.md](docs/benchmarks.md))
 - [ ] Climate data joined on H3 cell and month
 
 ## Data attribution
