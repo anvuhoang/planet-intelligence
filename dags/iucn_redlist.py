@@ -6,13 +6,16 @@ from datetime import timedelta
 from pathlib import Path
 
 import pendulum
+from airflow.datasets import Dataset
 from airflow.decorators import dag, task
+
+IUCN_DATASET = Dataset("iceberg://lake/silver/iucn_redlist")
 
 
 @dag(
     dag_id="iucn_redlist",
     description="Ingest IUCN Red List global assessments and synonyms into Bronze and Silver",
-    schedule=None,
+    schedule="@monthly",
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["bronze", "silver", "iucn"],
@@ -26,7 +29,7 @@ def iucn_redlist():
 
         return str(iucn.fetch_iucn_archive(get_settings()))
 
-    @task
+    @task(outlets=[IUCN_DATASET])
     def load_tables(data_dir: str) -> dict[str, int]:
         from biodiversity_lakehouse.ingestion import iucn
         from biodiversity_lakehouse.spark import build_spark

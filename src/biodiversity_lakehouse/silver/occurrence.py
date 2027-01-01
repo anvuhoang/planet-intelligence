@@ -9,14 +9,18 @@ Clean records are enriched with normalized taxonomy, recovered event dates, and 
 
 from __future__ import annotations
 
+import time
+import uuid
+
 import numpy as np
 import pandas as pd
 from pyspark import StorageLevel
 from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
-from pyspark.sql.types import BooleanType, StringType, StructField, StructType
+from pyspark.sql.types import ArrayType, BooleanType, StringType, StructField, StructType
 
 from ..ingestion.gbif import BRONZE_TABLE
+from ..ops.audit import record_run
 from .boundaries import is_in_foreign_territory
 
 SILVER_TABLE = "lake.silver.occurrence"
@@ -353,9 +357,194 @@ def count_by_reason(rejected: DataFrame) -> dict[str, int]:
     return {r["reason"]: r["count"] for r in rows}
 
 
-def build_silver(spark: SparkSession) -> dict:
-    """Rebuild Silver clean and quarantine Iceberg tables deterministically from Bronze."""
-    bronze = deduplicate(latest_download(spark.table(BRONZE_TABLE)))
+def snapshot_keys(df: DataFrame) -> list[str]:
+    """Return distinct `_download_key` values ordered from newest to oldest."""
+    rows = (
+        df.groupBy("_download_key")
+        .agg(F.max("_ingested_at").alias("_latest"))
+        .orderBy(F.col("_latest").desc())
+        .select("_download_key")
+        .collect()
+    )
+    return [r["_download_key"] for r in rows if r["_download_key"] is not None]
+
+
+def row_content_hash(df: DataFrame) -> Column:
+    """Deterministic SHA-256 hash over domain columns (excluding ingestion metadata)."""
+    meta_cols = {"_download_key", "_ingested_at", "_source"}
+    parts: list[Column] = []
+    for field in sorted(df.schema.fields, key=lambda f: f.name):
+        if field.name in meta_cols:
+            continue
+        col = F.col(field.name)
+        if isinstance(field.dataType, ArrayType):
+            expr = F.coalesce(F.array_join(col.cast("array<string>"), ","), F.lit(""))
+        else:
+            expr = F.coalesce(col.cast("string"), F.lit(""))
+        parts.append(expr)
+    return F.sha2(F.concat_ws("|", *parts), 256)
+
+
+def compute_incremental_delta(
+    prev_df: DataFrame,
+    curr_df: DataFrame,
+) -> tuple[DataFrame, DataFrame]:
+    """Compare two deduplicated Bronze snapshots into `(to_upsert, to_delete)` DataFrames.
+
+    - `to_upsert` contains rows from `curr_df` that are new or whose domain content changed,
+      annotated with `_is_update` (True for modified rows, False for newly inserted rows).
+    - `to_delete` contains `gbifid` values present in `prev_df` but absent from `curr_df`.
+    """
+    prev_hashed = deduplicate(prev_df).select(
+        "gbifid", row_content_hash(prev_df).alias("_prev_hash")
+    )
+    curr_dedup = deduplicate(curr_df).withColumn("_curr_hash", row_content_hash(curr_df))
+
+    joined = curr_dedup.join(prev_hashed, on="gbifid", how="left")
+    to_upsert = (
+        joined.where(F.col("_prev_hash").isNull() | (F.col("_curr_hash") != F.col("_prev_hash")))
+        .withColumn("_is_update", F.col("_prev_hash").isNotNull())
+        .drop("_curr_hash", "_prev_hash")
+    )
+    to_delete = prev_hashed.join(curr_dedup.select("gbifid"), on="gbifid", how="left_anti").select(
+        "gbifid"
+    )
+    return to_upsert, to_delete
+
+
+def _merge_view(spark: SparkSession, view_name: str, target_table: str) -> None:
+    spark.sql(
+        f"""
+        MERGE INTO {target_table} AS t
+        USING {view_name} AS s
+        ON t.gbifid = s.gbifid
+        WHEN MATCHED THEN UPDATE SET *
+        WHEN NOT MATCHED THEN INSERT *
+        """
+    )
+
+
+def _delete_matching(spark: SparkSession, view_name: str, target_table: str) -> None:
+    spark.sql(
+        f"""
+        MERGE INTO {target_table} AS t
+        USING {view_name} AS s
+        ON t.gbifid = s.gbifid
+        WHEN MATCHED THEN DELETE
+        """
+    )
+
+
+def merge_silver_incremental(
+    spark: SparkSession,
+    prev_df: DataFrame,
+    curr_df: DataFrame,
+    *,
+    latest_key: str,
+    run_id: str | None = None,
+) -> dict:
+    """Incrementally update Silver clean and quarantine tables using Iceberg `MERGE INTO`."""
+    t0 = time.perf_counter()
+    to_upsert, to_delete = compute_incremental_delta(prev_df, curr_df)
+    to_upsert = to_upsert.persist(StorageLevel.MEMORY_AND_DISK)
+    to_delete = to_delete.persist(StorageLevel.MEMORY_AND_DISK)
+
+    try:
+        upsert_count = to_upsert.count()
+        delete_count = to_delete.count()
+        updated_count = to_upsert.where(F.col("_is_update")).count() if upsert_count else 0
+        inserted_count = upsert_count - updated_count
+
+        if delete_count > 0:
+            to_delete.createOrReplaceTempView("_silver_deleted")
+            _delete_matching(spark, "_silver_deleted", SILVER_TABLE)
+            _delete_matching(spark, "_silver_deleted", QUARANTINE_TABLE)
+
+        if upsert_count > 0:
+            flagged = _prepare_flagged(to_upsert.drop("_is_update")).persist(
+                StorageLevel.MEMORY_AND_DISK
+            )
+            try:
+                clean, rejected = _extract_clean_and_rejected(flagged)
+                clean_count = clean.count()
+                rejected_count = rejected.count()
+
+                if clean_count > 0:
+                    clean.createOrReplaceTempView("_silver_clean_delta")
+                    _merge_view(spark, "_silver_clean_delta", SILVER_TABLE)
+                    _delete_matching(spark, "_silver_clean_delta", QUARANTINE_TABLE)
+
+                if rejected_count > 0:
+                    rejected.createOrReplaceTempView("_silver_rejected_delta")
+                    _merge_view(spark, "_silver_rejected_delta", QUARANTINE_TABLE)
+                    _delete_matching(spark, "_silver_rejected_delta", SILVER_TABLE)
+            finally:
+                flagged.unpersist()
+    finally:
+        to_upsert.unpersist()
+        to_delete.unpersist()
+
+    saved_rejected = spark.table(QUARANTINE_TABLE)
+    clean_total = spark.table(SILVER_TABLE).count()
+    rejected_total = saved_rejected.count()
+    elapsed = time.perf_counter() - t0
+
+    record_run(
+        spark,
+        run_id=run_id or f"silver-{uuid.uuid4().hex[:12]}",
+        pipeline_name="silver_occurrence",
+        download_key=latest_key,
+        mode="incremental",
+        input_rows=upsert_count + delete_count,
+        inserted_rows=inserted_count,
+        updated_rows=updated_count,
+        deleted_rows=delete_count,
+        quarantined_rows=rejected_total,
+        duration_seconds=elapsed,
+    )
+    return {
+        "mode": "incremental",
+        "download_key": latest_key,
+        "inserted_rows": inserted_count,
+        "updated_rows": updated_count,
+        "deleted_rows": delete_count,
+        "clean_rows": clean_total,
+        "rejected_rows": rejected_total,
+        "rejected_by_reason": count_by_reason(saved_rejected),
+    }
+
+
+def build_silver(
+    spark: SparkSession,
+    *,
+    force_full: bool = False,
+    run_id: str | None = None,
+) -> dict:
+    """Update Silver clean and quarantine Iceberg tables incrementally or via full rebuild."""
+    bronze_all = spark.table(BRONZE_TABLE)
+    keys = snapshot_keys(bronze_all)
+
+    if (
+        not force_full
+        and len(keys) >= 2
+        and spark.catalog.tableExists(SILVER_TABLE)
+        and spark.catalog.tableExists(QUARANTINE_TABLE)
+    ):
+        latest_key, prev_key = keys[0], keys[1]
+        return merge_silver_incremental(
+            spark,
+            bronze_all.where(F.col("_download_key") == prev_key),
+            bronze_all.where(F.col("_download_key") == latest_key),
+            latest_key=latest_key,
+            run_id=run_id,
+        )
+
+    t0 = time.perf_counter()
+    latest_key = keys[0] if keys else None
+    bronze = deduplicate(
+        bronze_all.where(F.col("_download_key") == latest_key) if latest_key else bronze_all
+    )
+    input_rows = bronze.count()
     flagged = _prepare_flagged(bronze).persist(StorageLevel.MEMORY_AND_DISK)
 
     try:
@@ -367,8 +556,25 @@ def build_silver(spark: SparkSession) -> dict:
         flagged.unpersist()
 
     saved_rejected = spark.table(QUARANTINE_TABLE)
+    clean_total = spark.table(SILVER_TABLE).count()
+    rejected_total = saved_rejected.count()
+    elapsed = time.perf_counter() - t0
+
+    record_run(
+        spark,
+        run_id=run_id or f"silver-{uuid.uuid4().hex[:12]}",
+        pipeline_name="silver_occurrence",
+        download_key=latest_key,
+        mode="full",
+        input_rows=input_rows,
+        inserted_rows=clean_total,
+        quarantined_rows=rejected_total,
+        duration_seconds=elapsed,
+    )
     return {
-        "clean_rows": spark.table(SILVER_TABLE).count(),
-        "rejected_rows": saved_rejected.count(),
+        "mode": "full",
+        "download_key": latest_key,
+        "clean_rows": clean_total,
+        "rejected_rows": rejected_total,
         "rejected_by_reason": count_by_reason(saved_rejected),
     }
