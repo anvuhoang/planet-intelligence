@@ -8,8 +8,11 @@ from datetime import timedelta
 from urllib.parse import urlparse
 
 import pendulum
+from airflow.datasets import Dataset
 from airflow.decorators import dag, task
 
+SILVER_DATASET = Dataset("iceberg://lake/silver/occurrence")
+IUCN_DATASET = Dataset("iceberg://lake/silver/iucn_redlist")
 DBT_DIR = "/opt/airflow/dbt"
 
 
@@ -40,7 +43,7 @@ def _run_dbt(*args: str) -> None:
 @dag(
     dag_id="gold_dbt",
     description="Build Gold star schema and biodiversity marts from Silver Iceberg tables via dbt",
-    schedule=None,
+    schedule=[SILVER_DATASET, IUCN_DATASET],
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["gold", "dbt"],

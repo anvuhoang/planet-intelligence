@@ -30,7 +30,8 @@ Questions the platform is built to answer:
 - **H3 spatial index** (resolutions 5 and 7) on every clean record
 - **IUCN Red List enrichment** with synonym resolution
 - **dbt Gold layer** (star schema and marts) with data tests and generated documentation
-- **Orchestrated with Airflow**, fully containerised, with CI on every push
+- **Incremental `MERGE INTO` & audit log:** diffs consecutive GBIF snapshots, merges inserts/updates/deletes into Iceberg, and records run metrics in `lake.ops.pipeline_runs`
+- **Orchestrated with Airflow**, with monthly schedules and dataset-aware triggers, fully containerised with CI on every push
 
 ## Architecture
 
@@ -242,7 +243,8 @@ docs/                              Architecture and operations guides
 - [x] Gold marts with dbt, data tests and generated docs
 - [x] Dashboard with H3 map and threatened species view
 - [x] CI with GitHub Actions
-- [ ] Incremental ingestion with Iceberg `MERGE INTO`
+- [x] Incremental ingestion with Iceberg `MERGE INTO`, schema evolution, and run audit logging
+- [ ] Iceberg storage & compaction benchmarks
 - [ ] Climate data joined on H3 cell and month
 
 ## Data attribution

@@ -8,13 +8,16 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pendulum
+from airflow.datasets import Dataset
 from airflow.decorators import dag, task
+
+BRONZE_DATASET = Dataset("iceberg://lake/bronze/gbif_occurrence")
 
 
 @dag(
     dag_id="bronze_gbif",
     description="Request a country-filtered GBIF archive and load it into Bronze Iceberg",
-    schedule=None,
+    schedule="@monthly",
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["bronze", "gbif"],
@@ -51,15 +54,15 @@ def bronze_gbif():
 
         return str(gbif_download.fetch_and_extract(key, info, get_settings()))
 
-    @task
-    def load_bronze(key: str, data_path: str) -> dict:
+    @task(outlets=[BRONZE_DATASET])
+    def load_bronze(key: str, data_path: str, **context) -> dict:
         from biodiversity_lakehouse.ingestion import gbif
         from biodiversity_lakehouse.spark import build_spark
 
         spark = build_spark("bronze_gbif_occurrence")
         try:
             df = gbif.read_download(spark, data_path)
-            rows = gbif.write_bronze(spark, df, key)
+            rows = gbif.write_bronze(spark, df, key, run_id=context.get("run_id"))
         finally:
             spark.stop()
         return {"table": gbif.BRONZE_TABLE, "download_key": key, "rows": rows}

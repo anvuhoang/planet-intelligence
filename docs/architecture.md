@@ -52,8 +52,10 @@ src/biodiversity_lakehouse/
   ingestion/
     base.py                    Shared IngestionSource protocol across sources
     gbif_download.py           GBIF Download API client, polling, and archive extraction
-    gbif.py                    GBIF Bronze Iceberg writer
+    gbif.py                    GBIF Bronze Iceberg writer with schema evolution
     iucn.py                    IUCN Red List DwC-A parser and Bronze/Silver writer
+  ops/
+    audit.py                   Pipeline run audit logging (`lake.ops.pipeline_runs`)
   silver/
     boundaries.py              Vectorized Natural Earth polygon border validation
     data/boundaries.json       Bundled 1:50m Vietnam & neighboring land polygons
@@ -81,11 +83,11 @@ Airflow. DAG files perform lazy imports inside tasks so scheduler parsing stays 
 
 ### `silver_occurrence`
 `build_silver`
-1. Selects the latest GBIF snapshot and deduplicates primary keys by `gbifid`.
+1. Checks whether at least two GBIF snapshots exist in Bronze; if so, computes a SHA-256 content diff (`compute_incremental_delta`) and applies Iceberg `MERGE INTO` for inserts, updates, deletes, and clean/quarantine transitions (pass `{"force_full": true}` in DAG config to force a full rebuild).
 2. Standardizes taxonomic ranks, title-cases higher taxa, derives `canonical_species`, and flags synonyms/infraspecific records (`is_synonym_or_infraspecific`).
 3. Recovers missing temporal fields (`observed_date`, `year`, `month`, `day`) from ISO `eventdate` strings while avoiding artificial January-1 spikes on whole-year/whole-month intervals.
 4. Evaluates spatial polygon boundaries, centroid checks, GBIF issue flags, uncertainty thresholds, and biological duplicate detection.
-5. Attaches H3 hexagonal indices (`h3_res5` ~253 km², `h3_res7` ~5.16 km²) to clean records and routes all rejected rows to `lake.silver.occurrence_quarantine`.
+5. Attaches H3 hexagonal indices (`h3_res5` ~253 km², `h3_res7` ~5.16 km²) to clean records, routes rejected rows to `lake.silver.occurrence_quarantine`, and logs execution metrics to `lake.ops.pipeline_runs`.
 
 ### `gold_dbt`
 `dbt_run -> dbt_test -> dbt_docs`
@@ -121,7 +123,6 @@ Records lacking a species binomial or uncertainty value are retained so higher-t
 
 ## 7. Current Limitations
 
-- Clean and quarantine Silver tables are replaced sequentially rather than in a single multi-table transaction.
-- Silver currently performs a deterministic full rebuild (`createOrReplace`); incremental `MERGE INTO` is scheduled next.
+- Clean and quarantine Silver `MERGE INTO` operations execute sequentially rather than in a single multi-table transaction.
 - Synonym resolution covers GBIF Backbone species mappings and IUCN Red List synonyms; external fuzzy taxonomic matching is not yet applied.
 - Default credentials in `.env.example` are strictly for isolated local development.
