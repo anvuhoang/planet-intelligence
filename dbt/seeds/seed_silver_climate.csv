@@ -1,0 +1,4 @@
+h3_res5,year,month,avg_temp_c,min_temp_c,max_temp_c,total_precip_mm,rainy_days,valid_days,_updated_at
+85411cb7fffffff,2024,5,27.8,24.1,32.5,184.2,14,31,2026-01-01 12:00:00
+8565b6affffffff,2024,11,19.4,15.2,24.0,95.5,9,30,2026-01-01 12:00:00
+8565902ffffffff,2023,2,18.9,14.8,23.6,38.0,4,28,2026-01-01 12:00:00

@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     iucn_dwca_url: str = "https://hosted-datasets.gbif.org/datasets/iucn/iucn-latest.zip"
     iucn_data_dir: str = "/opt/airflow/data/iucn"
 
+    # Open-Meteo Historical Weather API (ERA5 reanalysis)
+    climate_api_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    climate_data_dir: str = "/opt/airflow/data/climate"
+    climate_start_date: str = "2015-01-01"
+    climate_end_date: str = "2025-12-31"
+    climate_batch_size: int = 50
+    climate_poll_delay_seconds: float = 0.5
+
     @property
     def warehouse_path(self) -> str:
         return f"s3a://{self.warehouse_bucket}/"

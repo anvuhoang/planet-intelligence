@@ -45,3 +45,17 @@ models:
       - name: iucn_code
         tests:
           - not_null
+
+  - name: stg_silver_climate
+    description: "Monthly ERA5 climate aggregates (temperature and precipitation) per H3 resolution-5 cell."
+    columns:
+      - name: climate_month_key
+        tests:
+          - not_null
+          - unique
+      - name: h3_res5
+        tests:
+          - not_null
+      - name: climate_month
+        tests:
+          - not_null

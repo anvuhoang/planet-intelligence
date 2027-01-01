@@ -255,6 +255,91 @@ def render_threatened_tab(con: duckdb.DuckDBPyConnection, tables: set[str]) -> N
         st.dataframe(species_df, use_container_width=True, hide_index=True)
 
 
+def render_climate_tab(con: duckdb.DuckDBPyConnection, tables: set[str]) -> None:
+    if "mart_species_climate_seasonality" not in tables:
+        st.info("Run `climate_earth` and `gold_dbt` DAGs to populate climate seasonality charts.")
+        return
+
+    st.info(
+        "Scientific caveat: Observed monthly patterns combine ecological seasonality with human "
+        "sampling effort (e.g., more field surveys during drier months). Correlation does not "
+        "imply causation."
+    )
+
+    monthly = con.execute("""
+        SELECT
+            climate_month AS month,
+            ROUND(AVG(avg_temp_c), 2) AS avg_temp_c,
+            ROUND(AVG(total_precip_mm), 1) AS avg_precip_mm,
+            SUM(observation_count) AS observations,
+            ROUND(AVG(distinct_species_count), 1) AS avg_species_per_cell
+        FROM mart_species_climate_seasonality
+        GROUP BY 1
+        ORDER BY 1
+    """).df()
+
+    col1, col2 = st.columns(2)
+    with col1:
+        fig_temp = px.bar(
+            monthly,
+            x="month",
+            y="observations",
+            color="avg_temp_c",
+            color_continuous_scale="YlOrRd",
+            title="Monthly Observations Colored by Mean Temperature (°C)",
+            labels={"month": "Month", "observations": "Observations", "avg_temp_c": "Temp (°C)"},
+        )
+        st.plotly_chart(fig_temp, use_container_width=True)
+
+    with col2:
+        fig_rain = px.bar(
+            monthly,
+            x="month",
+            y="avg_species_per_cell",
+            color="avg_precip_mm",
+            color_continuous_scale="Blues",
+            title="Mean Species Richness per H3 Cell Colored by Rainfall (mm)",
+            labels={
+                "month": "Month",
+                "avg_species_per_cell": "Mean Species / H3 Cell",
+                "avg_precip_mm": "Rainfall (mm)",
+            },
+        )
+        st.plotly_chart(fig_rain, use_container_width=True)
+
+    sample = con.execute("""
+        SELECT
+            h3_res5,
+            primary_province,
+            climate_year,
+            climate_month,
+            avg_temp_c,
+            total_precip_mm,
+            distinct_species_count,
+            observation_count
+        FROM mart_species_climate_seasonality
+        ORDER BY observation_count DESC
+        LIMIT 500
+    """).df()
+    fig_scatter = px.scatter(
+        sample,
+        x="avg_temp_c",
+        y="total_precip_mm",
+        size="distinct_species_count",
+        color="distinct_species_count",
+        hover_name="primary_province",
+        hover_data={"climate_year": True, "climate_month": True, "observation_count": True},
+        color_continuous_scale="Viridis",
+        title="Temperature vs. Monthly Rainfall Across Top 500 Observed H3-Months",
+        labels={
+            "avg_temp_c": "Mean Temperature (°C)",
+            "total_precip_mm": "Monthly Precipitation (mm)",
+            "distinct_species_count": "Distinct Species",
+        },
+    )
+    st.plotly_chart(fig_scatter, use_container_width=True)
+
+
 def main() -> None:
     st.title("Vietnam Wildlife — Biodiversity Lakehouse")
     st.caption(
@@ -305,8 +390,14 @@ def main() -> None:
     c4.metric("Distinct Families", f"{kpi[2]:,}")
     c5.metric("Quality Pass Rate", f"{clean_pct:.1f}%")
 
-    tab_map, tab_iucn, tab_trends, tab_quality = st.tabs(
-        ["H3 Biodiversity Map", "Threatened Species (IUCN)", "Species & Trends", "Data Quality"]
+    tab_map, tab_iucn, tab_climate, tab_trends, tab_quality = st.tabs(
+        [
+            "H3 Biodiversity Map",
+            "Threatened Species (IUCN)",
+            "Climate & Seasonality",
+            "Species & Trends",
+            "Data Quality",
+        ]
     )
 
     with tab_map:
@@ -314,6 +405,9 @@ def main() -> None:
 
     with tab_iucn:
         render_threatened_tab(con, tables)
+
+    with tab_climate:
+        render_climate_tab(con, tables)
 
     with tab_trends:
         yearly = con.execute("""

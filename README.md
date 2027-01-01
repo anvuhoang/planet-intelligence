@@ -153,6 +153,7 @@ Trigger the DAGs in Airflow in this order:
 |---|---|
 | `bronze_gbif` | `request_download` → `wait_for_download` → `fetch` → `load_bronze` |
 | `iucn_redlist` | `fetch_archive` → `load_tables` |
+| `climate_earth` | `fetch_climate` → `load_climate_bronze` → `build_climate_silver` |
 | `silver_occurrence` | `build_silver` |
 | `gold_dbt` | `dbt_run` → `dbt_test` → `dbt_docs` |
 | `maintenance_iceberg` | `run_maintenance` (compaction, sorting, manifest rewrite, snapshot expiry) |
@@ -247,7 +248,7 @@ docs/                              Architecture and operations guides
 - [x] CI with GitHub Actions
 - [x] Incremental ingestion with Iceberg `MERGE INTO`, schema evolution, and run audit logging
 - [x] Iceberg storage & compaction benchmarks ([docs/benchmarks.md](docs/benchmarks.md))
-- [ ] Climate data joined on H3 cell and month
+- [x] Climate data (Open-Meteo ERA5, `2015–2025`) joined on H3 cell and month
 
 ## Data attribution
 

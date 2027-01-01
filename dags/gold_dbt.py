@@ -13,6 +13,7 @@ from airflow.decorators import dag, task
 
 SILVER_DATASET = Dataset("iceberg://lake/silver/occurrence")
 IUCN_DATASET = Dataset("iceberg://lake/silver/iucn_redlist")
+CLIMATE_DATASET = Dataset("iceberg://lake/silver/climate_monthly")
 DBT_DIR = "/opt/airflow/dbt"
 
 
@@ -43,7 +44,7 @@ def _run_dbt(*args: str) -> None:
 @dag(
     dag_id="gold_dbt",
     description="Build Gold star schema and biodiversity marts from Silver Iceberg tables via dbt",
-    schedule=[SILVER_DATASET, IUCN_DATASET],
+    schedule=(SILVER_DATASET & IUCN_DATASET) | CLIMATE_DATASET,
     start_date=pendulum.datetime(2025, 1, 1, tz="UTC"),
     catchup=False,
     tags=["gold", "dbt"],

@@ -16,6 +16,7 @@ def test_dags_import_without_errors():
         "bronze_gbif",
         "silver_occurrence",
         "iucn_redlist",
+        "climate_earth",
         "gold_dbt",
         "maintenance_iceberg",
     } <= set(bag.dags)

@@ -64,3 +64,20 @@ models:
       - name: observation_count
         tests:
           - not_null
+
+  - name: mart_species_climate_seasonality
+    description: "Cross-domain join of wildlife observations and ERA5 monthly climate by H3 cell and month."
+    columns:
+      - name: climate_month_key
+        tests:
+          - not_null
+          - unique
+      - name: avg_temp_c
+        tests:
+          - not_null
+      - name: total_precip_mm
+        tests:
+          - not_null
+      - name: observation_count
+        tests:
+          - not_null
